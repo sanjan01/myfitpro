@@ -1,0 +1,142 @@
+import psycopg2
+import streamlit as st
+
+conn = psycopg2.connect(st.secrets["DATABASE_URL"])
+cursor = conn.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    security_answer TEXT
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS workouts (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    exercise TEXT,
+    duration INTEGER,
+    calories INTEGER
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS weights (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    weight REAL
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS sleep (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    hours REAL,
+    quality TEXT
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS water (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    glasses INTEGER
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS recovery (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    recovery_score INTEGER,
+    notes TEXT,
+    soreness TEXT
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS nutrition (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    meal TEXT,
+    calories INTEGER,
+    protein_g INTEGER,
+    carbs_g INTEGER,
+    fats_g INTEGER
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS measurements (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    chest REAL,
+    waist REAL,
+    hips REAL,
+    left_arm REAL,
+    right_arm REAL,
+    neck REAL,
+    left_thigh REAL,
+    right_thigh REAL,
+    calves REAL
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS supplements (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    supplement TEXT,
+    dosage TEXT,
+    timing TEXT
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS cardio (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    activity TEXT,
+    distance_km REAL,
+    duration_min INTEGER,
+    calories INTEGER,
+    avg_speed_kmh REAL,
+    notes TEXT
+)
+""")
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS personal_records (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    date TEXT,
+    exercise TEXT,
+    weight_kg REAL,
+    reps INTEGER
+)
+""")
+conn.commit()
