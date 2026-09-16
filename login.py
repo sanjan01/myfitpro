@@ -374,13 +374,24 @@ def get_streak(df):
         else: break
     return s
 def call_gemini(prompt):
-    import urllib.request, json as j
+    import urllib.request, json as j, time
     key = st.secrets["GEMINI_API_KEY"]
     payload = j.dumps({"contents":[{"parts":[{"text":prompt}]}]}).encode()
-    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={key}", data=payload, headers={"Content-Type":"application/json"}, method="POST")
-    with urllib.request.urlopen(req) as r:
-        return j.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"]
-
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+        data=payload,
+        headers={"Content-Type":"application/json", "x-goog-api-key": key},
+        method="POST"
+    )
+    last_error = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return j.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            last_error = e
+            time.sleep(2)
+    raise last_error
 def save_csv(df, filename):
     df.to_csv(filename, index=False)
 
@@ -987,7 +998,15 @@ elif page == "💬 AI Chatbot":
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 try:
-                    resp=call_gemini(f"You are a friendly fitness coach. {ctx} User says: {prompt}. Reply in 2-4 sentences.")
+                    resp=call_gemini(
+                        f"You are MyFitPro's AI fitness coach. You ONLY discuss fitness, exercise, workouts, nutrition, "
+                        f"sleep, recovery, and health topics directly related to physical fitness. "
+                        f"If the user asks anything unrelated to fitness (general chit-chat, personal questions about you, "
+                        f"location, weather, coding, or any other off-topic subject), politely decline and say: "
+                        f"'I'm your fitness coach, so I can only help with workouts, nutrition, and fitness questions!' "
+                        f"and nothing else. Do not answer the off-topic question in any way. "
+                        f"{ctx} User says: {prompt}. If this is a genuine fitness question, reply helpfully in 2-4 sentences."
+                    )
                     st.markdown(resp); st.session_state.messages.append({"role":"assistant","content":resp})
                 except Exception as e: st.error(f"Error: {e}")
     if st.button("🗑️ Clear Chat"): st.session_state.messages=[]; st.rerun()
