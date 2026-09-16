@@ -7,9 +7,48 @@ import os
 import base64
 import math
 import bcrypt
-import bcrypt
+import razorpay
 import plotly.express as px
 import plotly.graph_objects as go
+PRIVACY_POLICY_TEXT = """
+**Last updated:** September 7, 2026
+
+MyFitPro ("we," "us," "our") is a fitness tracking application operated by an individual based in Bengaluru, India.
+
+**Information We Collect:** Account info (name, email, hashed password), and health/fitness data you enter (workouts, weight, sleep, water, nutrition, recovery, measurements, personal records, progress photos).
+
+**How We Use It:** Solely to provide the app's tracking and analytics features. We do not sell your data or use it for advertising.
+
+**Where It's Stored:** A hosted PostgreSQL database via Supabase; the app runs on Streamlit Community Cloud. Passwords are hashed with bcrypt, never stored in plain text.
+
+**Your Rights:** You can delete your account and all associated data anytime via Delete Account in your profile. Contact sonusanjan01@gmail.com for data requests.
+
+**Children:** Not intended for users under 16.
+
+**Full policy:** Contact sonusanjan01@gmail.com for the complete Privacy Policy document.
+"""
+
+TERMS_OF_SERVICE_TEXT = """
+**Last updated:** September 7, 2026
+
+By creating an account, you agree to these Terms.
+
+**Eligibility:** You must be at least 16 years old.
+
+**Not Medical Advice:** MyFitPro's calculations and suggestions (BMI, calorie estimates, AI tips, etc.) are for informational purposes only, not medical advice. Consult a healthcare professional before starting any fitness or nutrition program.
+
+**Subscriptions:** Paid features are billed via Stripe. You may cancel anytime.
+
+**Acceptable Use:** Don't misuse the Service, access others' accounts, or attempt to disrupt the platform.
+
+**Liability:** The Service is provided "as is." We are not liable for damages arising from use of the Service or reliance on its content.
+
+**Governing Law:** These Terms are governed by the laws of India.
+
+**Full terms:** Contact sonusanjan01@gmail.com for the complete Terms of Service document.
+"""
+
+razorpay_client = razorpay.Client(auth=(st.secrets["RAZORPAY_KEY_ID"], st.secrets["RAZORPAY_KEY_SECRET"]))
 
 def hash_password(password):
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
@@ -196,8 +235,15 @@ if not st.session_state.get("logged_in"):
             confirm = st.text_input("Confirm Password", type="password", placeholder="Repeat password", key="confirm_password")
             security_answer = st.text_input("Security Question: What's your favorite sport?", key="signup_security")
             st.markdown("<br>", unsafe_allow_html=True)
+            with st.expander("📄 Privacy Policy"):
+                st.markdown(PRIVACY_POLICY_TEXT)
+            with st.expander("📄 Terms of Service"):
+                st.markdown(TERMS_OF_SERVICE_TEXT)
+            agree_terms = st.checkbox("I agree to the Privacy Policy and Terms of Service")
             if st.button("Create Account →", key="signup_btn"):
-                if not name or not email or not password:
+                if not agree_terms:
+                    st.error("You must agree to the Privacy Policy and Terms of Service to create an account.")
+                elif not name or not email or not password:
                     st.error("Please fill in all fields.")
                 elif password != confirm:
                     st.error("Passwords do not match.")
@@ -289,7 +335,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -331,7 +377,7 @@ def call_gemini(prompt):
     import urllib.request, json as j
     key = st.secrets["GEMINI_API_KEY"]
     payload = j.dumps({"contents":[{"parts":[{"text":prompt}]}]}).encode()
-    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}", data=payload, headers={"Content-Type":"application/json"}, method="POST")
+    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={key}", data=payload, headers={"Content-Type":"application/json"}, method="POST")
     with urllib.request.urlopen(req) as r:
         return j.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"]
 
@@ -541,6 +587,50 @@ if page == "🏠 Dashboard":
             if st.button(label, use_container_width=True, key=f"qa_{target}"):
                 st.session_state.nav_redirect = target; st.rerun()
             
+elif page == "⭐ Upgrade to Pro":
+    st.title("⭐ Upgrade to MyFitPro Pro")
+    st.write("Unlock AI Coach, unlimited history, and premium analytics.")
+    st.divider()
+
+    price_inr = 299
+    if st.button(f"💳 Get Payment Link — ₹{price_inr}/month", use_container_width=True):
+        payment_link = razorpay_client.payment_link.create({
+            "amount": price_inr * 100,
+            "currency": "INR",
+            "description": "MyFitPro Pro Monthly Subscription",
+            "customer": {
+                "name": uname,
+                "email": st.session_state.get("user_email", "")
+            },
+            "notify": {"sms": False, "email": False},
+            "reminder_enable": False
+        })
+        st.session_state.razorpay_link_id = payment_link["id"]
+        cursor.execute(
+            "INSERT INTO subscriptions (user_id, plan, status, razorpay_order_id, created_at) VALUES (%s, %s, %s, %s, %s)",
+            (uid, "Pro Monthly", "created", payment_link["id"], str(today))
+        )
+        conn.commit()
+        st.success("✅ Payment link created!")
+        st.markdown(f"### [👉 Click here to pay ₹{price_inr}]({payment_link['short_url']})")
+        st.caption("This opens Razorpay's secure payment page in a new tab.")
+
+    st.divider()
+    if "razorpay_link_id" in st.session_state:
+        if st.button("✅ I've completed payment — verify now"):
+            try:
+                link_id = st.session_state.razorpay_link_id
+                link_status = razorpay_client.payment_link.fetch(link_id)
+                if link_status["status"] == "paid":
+                    cursor.execute("UPDATE subscriptions SET status=%s WHERE razorpay_order_id=%s", ("active", link_id))
+                    conn.commit()
+                    st.success("✅ You're now a Pro member!")
+                    st.balloons()
+                else:
+                    st.warning(f"Payment status: {link_status['status']}. Complete payment first, then click verify.")
+            except Exception as e:
+                st.error(f"Verification error: {e}")
+                        
 elif page == "📊 Analytics":
     st.title("📊 Full Analytics Dashboard")
     tab1,tab2,tab3,tab4,tab5=st.tabs(["🏋️ Workouts","⚖️ Weight","💤 Sleep","🍎 Nutrition","🏃 Cardio"])
