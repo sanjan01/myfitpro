@@ -239,12 +239,18 @@ personal_records = _ensure_cols(personal_records, ["Date", "Exercise", "Weight_k
 goals = {"target_weight":75,"height_cm":165,"weekly_workout_goal":5,"daily_calories_goal":2000,"daily_water_goal":8,"daily_sleep_goal":8}
 goal_file = f"data/{uid}_goals.json"
 if os.path.exists(goal_file):
-    with open(goal_file) as f: goals = json.load(f)
+    try:
+        with open(goal_file) as f: goals = json.load(f)
+    except (json.JSONDecodeError, ValueError):
+        pass
 
 profile = {"name":uname,"age":25,"fitness_level":"Beginner","goal":"Get Fit","gender":"Male"}
 profile_file = f"data/{uid}_profile.json"
 if os.path.exists(profile_file):
-    with open(profile_file) as f: profile = json.load(f)
+    try:
+        with open(profile_file) as f: profile = json.load(f)
+    except (json.JSONDecodeError, ValueError):
+        pass
 
 today = datetime.date.today()
 
