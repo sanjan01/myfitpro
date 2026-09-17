@@ -229,7 +229,7 @@ if os.path.exists(profile_file):
 
 today = datetime.date.today()
 
-if not workouts.empty:
+if not workouts.empty and "Date" in workouts.columns:
     if pd.to_datetime(workouts["Date"]).dt.date.eq(today).sum() == 0:
         st.toast("Do not forget to log your workout today!")
 
