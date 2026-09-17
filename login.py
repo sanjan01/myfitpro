@@ -684,6 +684,7 @@ elif page == "💧 Water Tracker":
         "SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
         conn, params=(uid,)
     )
+    water_log = _ensure_cols(water_log, ["Date", "Glasses"])
     if not water_log.empty:
         water_log["Date"]=pd.to_datetime(water_log["Date"])
         fig = px.line(water_log, x="Date", y="Glasses", markers=True)
