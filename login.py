@@ -271,7 +271,7 @@ if st.sidebar.button("🚪 Logout"):
 st.sidebar.caption("📈 Progress > Perfection")
 
 def get_streak(df):
-    if df.empty: return 0
+    if df.empty or "Date" not in df.columns: return 0
     dates = sorted(pd.to_datetime(df["Date"]).dt.date.unique(), reverse=True)
     t = datetime.date.today()
     if dates[0] < t - datetime.timedelta(days=1): return 0
