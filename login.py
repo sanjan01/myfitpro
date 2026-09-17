@@ -830,7 +830,7 @@ elif page == "🎯 Fitness Goals":
             with fcol2: h_in_part=st.number_input("Inches",min_value=0,max_value=11,step=1,value=default_in)
             h=round((h_ft*12 + h_in_part)*2.54)
             st.caption(f"≈ {h} cm")
-            wg=st.number_input("Weekly Workout Goal",min_value=1,max_value=7,step=1,value=int(goals.get("weekly_workout_goal",5)))
+        wg=st.number_input("Weekly Workout Goal",min_value=1,max_value=7,step=1,value=int(goals.get("weekly_workout_goal",5)))
     with col2:
         cg3=st.number_input("Daily Calories Goal",min_value=500,step=50,value=int(goals.get("daily_calories_goal",2000)))
         wtr=st.number_input("Daily Water Goal",min_value=1,max_value=20,step=1,value=int(goals.get("daily_water_goal",8)))
