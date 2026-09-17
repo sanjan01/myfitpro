@@ -216,6 +216,25 @@ personal_records = pd.read_sql_query(
     "SELECT date AS Date, exercise AS Exercise, weight_kg AS Weight_kg, reps AS Reps FROM personal_records WHERE user_id = %s",
     conn, params=(uid,)
 )
+def _ensure_cols(df, cols):
+    if df is None:
+        return pd.DataFrame(columns=cols)
+    if len(df.columns) == len(cols):
+        df.columns = cols
+        return df
+    if df.empty:
+        return pd.DataFrame(columns=cols)
+    return df
+
+workouts = _ensure_cols(workouts, ["Date", "Exercise", "Duration", "CaloriesBurned"])
+weights = _ensure_cols(weights, ["Date", "Weight"])
+sleep_log = _ensure_cols(sleep_log, ["Date", "Hours", "Quality"])
+nutrition_log = _ensure_cols(nutrition_log, ["Date", "Meal", "Calories", "Protein_g", "Carbs_g", "Fats_g"])
+measurements_log = _ensure_cols(measurements_log, ["Date", "Chest", "Waist", "Hips", "Left_Arm", "Right_Arm", "Neck", "Left_Thigh", "Right_Thigh", "Calves"])
+supplements_log = _ensure_cols(supplements_log, ["Date", "Supplement", "Dosage", "Timing"])
+cardio_log = _ensure_cols(cardio_log, ["Date", "Activity", "Distance_km", "Duration_min", "Calories", "Avg_Speed_kmh", "Notes"])
+recovery_log = _ensure_cols(recovery_log, ["Date", "Recovery_Score", "Notes"])
+personal_records = _ensure_cols(personal_records, ["Date", "Exercise", "Weight_kg", "Reps"])
 
 goals = {"target_weight":75,"height_cm":165,"weekly_workout_goal":5,"daily_calories_goal":2000,"daily_water_goal":8,"daily_sleep_goal":8}
 goal_file = f"data/{uid}_goals.json"
