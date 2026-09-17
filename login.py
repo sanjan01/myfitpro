@@ -628,12 +628,13 @@ elif page == "📊 Analytics":
 elif page == "⚡ Quick Log":
     st.title("⚡ Quick Log")
     quick_exercises=["Push-Ups","Pull-Ups","Squats","Running","Cycling","Plank","Burpees","Jumping Jacks","Deadlift","Bench Press"]
-    col1,col2,col3=st.columns(3)
+    col1,col2,col3,col4=st.columns(4)
     with col1: qe=st.selectbox("Exercise",quick_exercises)
     with col2: qd=st.number_input("Duration (min)",min_value=1,max_value=300,value=30,step=5)
-    with col3: qi=st.selectbox("Intensity",["Low","Medium","High"])
-    ec={"Low":4,"Medium":7,"High":10}[qi]*qd
-    st.info(f"Estimated calories: **{ec} kcal**")
+    with col3: qr=st.number_input("Repetitions",min_value=0,step=1)
+    with col4: qi=st.selectbox("Intensity",["Low","Medium","High"])
+    ec=round({"Low":4,"Medium":7,"High":10}[qi]*qd + qr*0.3)
+    st.info(f"Estimated calories: **{ec} kcal** (duration × intensity + reps)")
     if st.button("⚡ Quick Save!",use_container_width=True):
         nd=pd.DataFrame({"Date":[today],"Exercise":[qe],"Duration":[qd],"CaloriesBurned":[ec],"Notes":["Quick Log"]})
         try: updated=pd.concat([pd.read_csv(f"data/{uid}_workouts.csv"),nd],ignore_index=True)
@@ -646,7 +647,9 @@ elif page == "🏋️ Add Workout":
     exercise=st.text_input("Exercise Name")
     col1,col2=st.columns(2)
     with col1: duration=st.number_input("Duration (min)",min_value=1,step=1)
-    with col2: calories=st.number_input("Calories Burned",min_value=0,step=1)
+    with col2: reps=st.number_input("Repetitions",min_value=0,step=1)
+    calories = round(duration * 5 + reps * 0.3)
+    st.info(f"🔥 Estimated calories burned: **{calories} kcal** (based on duration + reps)")
     if st.button("💾 Save Workout",use_container_width=True):
         cursor.execute("INSERT INTO workouts (user_id, date, exercise, duration, calories) VALUES (%s, %s, %s, %s, %s)",
             (uid, str(today), exercise, duration, calories)
