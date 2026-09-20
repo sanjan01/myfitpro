@@ -1,7 +1,19 @@
 import psycopg2
 import streamlit as st
 
-conn = psycopg2.connect(st.secrets["DATABASE_URL"])
+# keepalives_* prevent Supabase's pooler (and NATs/firewalls) from silently
+# dropping an idle connection during a long-running local dev session or a
+# Streamlit Cloud instance that's been sitting open — without these, the next
+# query after a period of inactivity fails with "server closed the connection
+# unexpectedly". A dropped connection still requires restarting the app once
+# it happens, but this makes it much less likely to happen at all.
+conn = psycopg2.connect(
+    st.secrets["DATABASE_URL"],
+    keepalives=1,
+    keepalives_idle=30,
+    keepalives_interval=10,
+    keepalives_count=5,
+)
 cursor = conn.cursor()
 
 cursor.execute("""
@@ -155,4 +167,26 @@ CREATE TABLE IF NOT EXISTS digital_twin (
     UNIQUE(user_id, date)
 )
 """)
+conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS body_composition_logs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    photo_label TEXT,
+    analysis TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+)
+""")
+conn.commit()
+
+# Added for video support + Conditioning Score (kept as ADD COLUMN IF NOT EXISTS
+# so this is safe to run against a table that already exists from an earlier version).
+cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'photo'")
+cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS score REAL")
+conn.commit()
+
+cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS bodyfat_range TEXT")
+cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS build_note TEXT")
 conn.commit()

@@ -11,6 +11,7 @@ import razorpay
 import plotly.express as px
 import plotly.graph_objects as go
 import digital_twin as dt
+import body_composition as bc
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -275,7 +276,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🧬 Digital Twin","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","🧬 Digital Twin","🔬 AI Body Composition","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -538,6 +539,100 @@ if page == "🏠 Dashboard":
             if st.button(label, use_container_width=True, key=f"qa_{target}"):
                 st.session_state.nav_redirect = target; st.rerun()
             
+elif page == "🔬 AI Body Composition":
+    st.header("🔬 AI Body Composition")
+    st.caption("A visual, AI-assisted read of your own progress photos or videos.")
+
+    real_bmi = None
+    if not weights.empty and goals.get("height_cm"):
+        try:
+            latest_w = float(weights.sort_values("Date").iloc[-1]["Weight"])
+            h_m = float(goals["height_cm"]) / 100
+            real_bmi = round(latest_w / (h_m ** 2), 1)
+        except Exception:
+            real_bmi = None
+
+    def _render_bc_result(score, bodyfat, build, text):
+        cols = st.columns(3)
+        with cols[0]:
+            st.metric("Conditioning Score", f"{score}/100" if score is not None else "—")
+        with cols[1]:
+            st.metric("Est. Body Fat (visual)", bodyfat or "—")
+        with cols[2]:
+            st.metric("BMI (from your logged data)", real_bmi if real_bmi is not None else "Log height/weight")
+        if build:
+            st.caption(f"Build: {build}")
+        st.caption("Conditioning Score and Body Fat are rough AI visual impressions from this one photo/video — not measurements. BMI above is calculated for real from your logged height and weight, not guessed.")
+        if score is not None:
+            st.progress(score / 100)
+        st.markdown(text)
+
+    tab_photo, tab_video = st.tabs(["📷 Photo", "🎥 Video"])
+
+    with tab_photo:
+        pd_dir = f"data/photos_{uid}"
+        os.makedirs(pd_dir, exist_ok=True)
+        photos = sorted(os.listdir(pd_dir), reverse=True) if os.path.exists(pd_dir) else []
+
+        if not photos:
+            st.info("No progress photos yet. Upload one on the '📸 Progress Photos' page first, then come back here to analyze it.")
+        else:
+            choice = st.selectbox("Choose a photo to analyze", photos, format_func=lambda p: p.replace("_", " ").replace(".jpg", ""))
+            col_img, col_result = st.columns([1, 1.3])
+            with col_img:
+                st.image(f"{pd_dir}/{choice}", use_container_width=True)
+            with col_result:
+                if st.button("🔬 Analyze Photo with AI", use_container_width=True, key="bc_analyze_photo"):
+                    with st.spinner("Looking at your photo..."):
+                        try:
+                            with open(f"{pd_dir}/{choice}", "rb") as f:
+                                image_bytes = f.read()
+                            score, bodyfat, build, analysis = bc.analyze_photo(image_bytes, choice, st.secrets["GEMINI_API_KEY"])
+                            st.session_state["bc_last_photo_result"] = (score, bodyfat, build, analysis)
+                            bc.save_analysis(conn, cursor, uid, str(today), choice, "photo", score, bodyfat, build, analysis)
+                        except Exception as e:
+                            st.error(f"Couldn't analyze that photo: {e}")
+                if st.session_state.get("bc_last_photo_result"):
+                    _render_bc_result(*st.session_state["bc_last_photo_result"])
+
+    with tab_video:
+        st.caption(f"Upload a short clip (a few seconds, under {bc.MAX_VIDEO_BYTES // 1_000_000}MB) for the same kind of read, from video instead of a still photo.")
+        vid = st.file_uploader("Upload a progress video", type=["mp4", "mov", "webm"], key="bc_video_upload")
+        if vid is not None:
+            st.video(vid)
+            if st.button("🔬 Analyze Video with AI", use_container_width=True, key="bc_analyze_video"):
+                with st.spinner("Watching your video... this can take a bit longer than a photo."):
+                    try:
+                        video_bytes = vid.getvalue()
+                        score, bodyfat, build, analysis = bc.analyze_video(video_bytes, vid.name, st.secrets["GEMINI_API_KEY"])
+                        st.session_state["bc_last_video_result"] = (score, bodyfat, build, analysis)
+                        bc.save_analysis(conn, cursor, uid, str(today), vid.name, "video", score, bodyfat, build, analysis)
+                    except ValueError as e:
+                        st.warning(str(e))
+                    except Exception as e:
+                        st.error(f"Couldn't analyze that video: {e}")
+        if st.session_state.get("bc_last_video_result"):
+            _render_bc_result(*st.session_state["bc_last_video_result"])
+
+    st.divider()
+    st.subheader("Past Analyses")
+    try:
+        history = bc.get_history(conn, uid)
+    except Exception:
+        history = None
+    if history is None or history.empty:
+        st.caption("No saved analyses yet — run one above.")
+    else:
+        for _, row in history.iterrows():
+            icon = "🎥" if row["Type"] == "video" else "📷"
+            score_label = f" — {int(row['Score'])}/100" if pd.notna(row["Score"]) else ""
+            with st.expander(f"{icon} {row['Date']} — {str(row['Media']).replace('_',' ')}{score_label}"):
+                if pd.notna(row["BodyFat"]) and row["BodyFat"]:
+                    st.caption(f"Est. body fat (visual): {row['BodyFat']}")
+                if pd.notna(row["Build"]) and row["Build"]:
+                    st.caption(f"Build: {row['Build']}")
+                st.markdown(row["Analysis"])
+
 elif page == "🧬 Digital Twin":
     st.header("🧬 Digital Twin — Physiq Score")
     st.caption("A single score built only from what you've actually logged. It updates every time you use the app.")
