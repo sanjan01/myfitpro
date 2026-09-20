@@ -140,3 +140,19 @@ CREATE TABLE IF NOT EXISTS personal_records (
 )
 """)
 conn.commit()
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS digital_twin (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    physiq_score REAL,
+    consistency_score REAL,
+    body_score REAL,
+    recovery_score REAL,
+    nutrition_score REAL,
+    breakdown TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(user_id, date)
+)
+""")
+conn.commit()

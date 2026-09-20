@@ -10,6 +10,7 @@ import bcrypt
 import razorpay
 import plotly.express as px
 import plotly.graph_objects as go
+import digital_twin as dt
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -254,6 +255,13 @@ if os.path.exists(profile_file):
 
 today = datetime.date.today()
 
+# --- Digital Twin: recompute + persist today's Physiq Score snapshot ---
+try:
+    twin_result = dt.compute_physiq_score(workouts, weights, sleep_log, nutrition_log, recovery_log, goals, profile)
+    dt.save_twin_snapshot(conn, cursor, uid, twin_result)
+except Exception:
+    twin_result = None
+
 if not workouts.empty and "Date" in workouts.columns:
     if pd.to_datetime(workouts["Date"]).dt.date.eq(today).sum() == 0:
         st.toast("Do not forget to log your workout today!")
@@ -267,7 +275,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","🧬 Digital Twin","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -474,8 +482,8 @@ if page == "🏠 Dashboard":
             activity.append((row["Date"], f"💤 Logged sleep — {row['Hours']} hrs"))
     if activity:
         activity.sort(key=lambda x: x[0], reverse=True)
-        for dt, text in activity[:5]:
-            days_ago = (pd.Timestamp.today().normalize() - pd.Timestamp(dt).normalize()).days
+        for act_date, text in activity[:5]:
+            days_ago = (pd.Timestamp.today().normalize() - pd.Timestamp(act_date).normalize()).days
             when = "Today" if days_ago==0 else ("Yesterday" if days_ago==1 else f"{days_ago} days ago")
             st.write(f"{text}  •  _{when}_")
     else:
@@ -530,6 +538,61 @@ if page == "🏠 Dashboard":
             if st.button(label, use_container_width=True, key=f"qa_{target}"):
                 st.session_state.nav_redirect = target; st.rerun()
             
+elif page == "🧬 Digital Twin":
+    st.header("🧬 Digital Twin — Physiq Score")
+    st.caption("A single score built only from what you've actually logged. It updates every time you use the app.")
+
+    if not twin_result or twin_result.get("physiq_score") is None:
+        st.info("Not enough logged data yet to compute a Physiq Score. Log a few workouts, weight entries, sleep, or meals and check back here — the score builds itself from real history, not guesses.")
+    else:
+        score = twin_result["physiq_score"]
+        completeness = twin_result["data_completeness"]
+
+        fig = go.Figure(go.Indicator(
+            mode="gauge+number",
+            value=score,
+            number={"suffix": " / 100"},
+            gauge={
+                "axis": {"range": [0, 100]},
+                "bar": {"color": "#FF4B4B"},
+                "steps": [
+                    {"range": [0, 40], "color": "#2a1414"},
+                    {"range": [40, 70], "color": "#332614"},
+                    {"range": [70, 100], "color": "#173318"},
+                ],
+            },
+        ))
+        st.plotly_chart(styled_chart(fig, height=280), use_container_width=True)
+        st.caption(f"Based on {int(completeness*4)}/4 signal categories with enough logged data ({completeness*100:.0f}% data completeness).")
+
+        st.subheader("Breakdown")
+        sub = twin_result["sub_scores"]
+        notes = twin_result["notes"]
+        labels = {"consistency": "🏋️ Consistency", "body": "⚖️ Body Composition", "recovery": "💤 Recovery & Sleep", "nutrition": "🍎 Nutrition"}
+        cols = st.columns(4)
+        for col, key in zip(cols, ["consistency", "body", "recovery", "nutrition"]):
+            with col:
+                val = sub.get(key)
+                st.metric(labels[key], f"{val:.0f}" if val is not None else "—")
+                st.caption(notes.get(key, ""))
+
+        st.subheader("Trend Over Time")
+        history = dt.get_twin_history(conn, uid)
+        if history.empty or len(history) < 2:
+            st.caption("Come back after a few more days of logging to see your Physiq Score trend.")
+        else:
+            trend_fig = px.line(history, x="Date", y="PhysiqScore", markers=True)
+            st.plotly_chart(styled_chart(trend_fig), use_container_width=True)
+
+        with st.expander("How is this calculated?"):
+            st.markdown(
+                "- **Consistency (30%)** — workout days logged vs your weekly goal, over the last 4 weeks\n"
+                "- **Body Composition (25%)** — real weight movement toward your target\n"
+                "- **Recovery & Sleep (25%)** — average sleep hours vs your goal, blended with logged recovery scores\n"
+                "- **Nutrition (20%)** — how many days you logged meals, and how close your calories tracked to your goal\n\n"
+                "If a category has no data yet, it's left out and the rest are reweighted — the score never fills gaps with assumptions."
+            )
+
 elif page == "⭐ Upgrade to Pro":
     st.title("⭐ Upgrade to MyFitPro Pro")
     st.write("Unlock AI Coach, unlimited history, and premium analytics.")
