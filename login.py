@@ -577,7 +577,9 @@ elif page == "🔬 AI Body Composition":
         if not photos:
             st.info("No progress photos yet. Upload one on the '📸 Progress Photos' page first, then come back here to analyze it.")
         else:
-            choice = st.selectbox("Choose a photo to analyze", photos, format_func=lambda p: p.replace("_", " ").replace(".jpg", ""))
+            preselect = st.session_state.pop("bc_preselect_photo", None)
+            default_index = photos.index(preselect) if preselect in photos else 0
+            choice = st.selectbox("Choose a photo to analyze", photos, index=default_index, format_func=lambda p: p.replace("_", " ").replace(".jpg", ""))
             col_img, col_result = st.columns([1, 1.3])
             with col_img:
                 st.image(f"{pd_dir}/{choice}", use_container_width=True)
@@ -1239,20 +1241,45 @@ elif page == "💉 Body Fat Calculator":
 
 elif page == "📸 Progress Photos":
     st.title("📸 Progress Photos")
+    st.caption("Upload a photo — the angle (Front/Back/Side) is detected automatically, no need to pick it yourself.")
     pd_dir=f"data/photos_{uid}"; os.makedirs(pd_dir,exist_ok=True)
-    col1,col2=st.columns(2)
-    with col1: phd=st.date_input("Date",value=today)
-    with col2: phl=st.selectbox("Label",["Front","Back","Side Left","Side Right"])
+    phd=st.date_input("Date",value=today)
     upl=st.file_uploader("Upload Photo",type=["jpg","jpeg","png"])
     if upl and st.button("💾 Save Photo",use_container_width=True):
-        with open(f"{pd_dir}/{phd}_{phl.replace(' ','_')}.jpg","wb") as f: f.write(upl.read())
-        st.success("✅ Photo saved!")
+        image_bytes = upl.getvalue()
+        with st.spinner("Detecting angle..."):
+            try:
+                detected = bc.classify_photo_angle(image_bytes, upl.name, st.secrets["GEMINI_API_KEY"])
+            except Exception:
+                detected = "Unclear"
+        safe_label = detected.replace(" ", "_")
+        base_path = f"{pd_dir}/{phd}_{safe_label}.jpg"
+        save_path = base_path
+        n = 2
+        while os.path.exists(save_path):  # avoid silently overwriting same date+angle
+            save_path = f"{pd_dir}/{phd}_{safe_label}_{n}.jpg"
+            n += 1
+        with open(save_path, "wb") as f:
+            f.write(image_bytes)
+        st.success(f"✅ Photo saved — detected as: {detected}")
+
     if os.path.exists(pd_dir):
         photos=sorted(os.listdir(pd_dir),reverse=True)
         if photos:
             cols=st.columns(3)
             for i,ph in enumerate(photos):
-                with cols[i%3]: st.image(f"{pd_dir}/{ph}",caption=ph.replace("_"," ").replace(".jpg",""),use_container_width=True)
+                with cols[i%3]:
+                    st.image(f"{pd_dir}/{ph}",caption=ph.replace("_"," ").replace(".jpg",""),use_container_width=True)
+                    b1, b2 = st.columns(2)
+                    with b1:
+                        if st.button("🔬 Analyze", key=f"pp_analyze_{ph}", use_container_width=True):
+                            st.session_state["bc_preselect_photo"] = ph
+                            st.session_state.nav_redirect = "🔬 AI Body Composition"
+                            st.rerun()
+                    with b2:
+                        if st.button("🗑️ Delete", key=f"pp_delete_{ph}", use_container_width=True):
+                            os.remove(f"{pd_dir}/{ph}")
+                            st.rerun()
         else: st.info("No photos yet.")
 
 elif page == "🗓️ Workout Planner":

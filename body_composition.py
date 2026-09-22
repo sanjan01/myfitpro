@@ -193,3 +193,58 @@ def get_history(conn, uid):
     )
     df.columns = ["Date", "Media", "Type", "Score", "BodyFat", "Build", "Analysis"]
     return df
+
+
+# ---------------------------------------------------------------------------
+# Photo angle auto-detection (Front / Back / Side Left / Side Right)
+# ---------------------------------------------------------------------------
+
+ANGLE_PROMPT = """Look at this photo of a person taken for a fitness progress log. \
+Reply with EXACTLY ONE of these words/phrases and nothing else — no punctuation, no explanation:
+Front
+Back
+Side Left
+Side Right
+Unclear
+
+"Side Left" means the person's LEFT side is facing the camera; "Side Right" means their RIGHT side \
+is facing the camera. Use "Unclear" if the photo doesn't clearly show a person from one of these \
+angles (e.g. blurry, cropped, or not a person)."""
+
+_VALID_ANGLES = {"Front", "Back", "Side Left", "Side Right", "Unclear"}
+
+
+def classify_photo_angle(image_bytes, filename, api_key, attempts=3):
+    """Returns one of "Front"/"Back"/"Side Left"/"Side Right"/"Unclear".
+
+    Falls back to "Unclear" (never raises) on any parse/format surprise, since this
+    is a convenience label, not something worth failing the whole upload over.
+    """
+    b64_image = base64.b64encode(image_bytes).decode()
+    payload = json.dumps({
+        "contents": [{
+            "parts": [
+                {"text": ANGLE_PROMPT},
+                {"inline_data": {"mime_type": _guess_mime(filename), "data": b64_image}},
+            ]
+        }]
+    }).encode()
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+        data=payload,
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                result = json.loads(r.read())
+            raw = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+            return raw if raw in _VALID_ANGLES else "Unclear"
+        except Exception:
+            if attempt < attempts - 1:
+                time.sleep(min(2 ** (attempt + 1), 15))
+    # Exhausted all attempts (e.g. Gemini overloaded/rate-limited) — this is a
+    # convenience label, not worth failing the whole photo upload over.
+    return "Unclear"
