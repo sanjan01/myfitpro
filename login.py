@@ -12,6 +12,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import digital_twin as dt
 import body_composition as bc
+import ai_coach as ac
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -276,7 +277,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🧬 Digital Twin","🔬 AI Body Composition","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔬 AI Body Composition","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -689,6 +690,66 @@ elif page == "🧬 Digital Twin":
                 "- **Nutrition (20%)** — how many days you logged meals, and how close your calories tracked to your goal\n\n"
                 "If a category has no data yet, it's left out and the rest are reweighted — the score never fills gaps with assumptions."
             )
+
+elif page == "🎯 AI Coach":
+    st.title("🎯 AI Coach")
+    st.caption("Adapts every week to your own Digital Twin trends — not a generic tip. Free during beta.")
+
+    week_start = str(ac._week_start(today))
+    history_ac = dt.get_twin_history(conn, uid)
+    existing_plan = ac.get_week_plan(conn, uid, week_start)
+
+    regenerate = st.button("🔄 Regenerate this week's plan")
+
+    if existing_plan is None or regenerate:
+        if twin_result is None or twin_result.get("physiq_score") is None:
+            st.info("Log a few workouts, weigh-ins, or meals first — the coach needs at least one signal from your Digital Twin before it can say anything real.")
+        else:
+            with st.spinner("Reading your trends..."):
+                try:
+                    streak_ac = get_streak(workouts)
+                    result = ac.generate_weekly_plan(twin_result, history_ac, goals, profile, streak_ac, st.secrets["GEMINI_API_KEY"])
+                    if result["insufficient_data"]:
+                        st.info("Not enough logged data yet to pick a focus area. Keep logging and check back in a few days.")
+                    else:
+                        ac.save_weekly_plan(conn, cursor, uid, week_start, result)
+                        st.rerun()
+                except Exception:
+                    st.error("Couldn't reach the AI coach right now (the model may be temporarily overloaded). Try again in a minute.")
+    else:
+        st.subheader(f"This Week's Focus: {ac.FOCUS_LABELS.get(existing_plan['FocusArea'], existing_plan['FocusArea'])}")
+        st.markdown(existing_plan["PlanText"])
+
+        if existing_plan["SuggestedField"] and not existing_plan["Applied"]:
+            field = existing_plan["SuggestedField"]
+            value = existing_plan["SuggestedValue"]
+            field_labels = {"weekly_workout_goal": "Weekly Workout Goal", "daily_sleep_goal": "Daily Sleep Goal"}
+            display_val = int(value) if field == "weekly_workout_goal" else value
+            st.divider()
+            st.info(f"💡 Suggested adjustment: **{field_labels.get(field, field)} → {display_val}**")
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("✅ Apply this adjustment"):
+                    goals[field] = int(value) if field == "weekly_workout_goal" else float(value)
+                    with open(goal_file, "w") as f:
+                        json.dump(goals, f)
+                    ac.mark_suggestion_applied(conn, cursor, uid, week_start)
+                    st.success("Goal updated!")
+                    st.rerun()
+            with col2:
+                if st.button("Not now"):
+                    ac.mark_suggestion_applied(conn, cursor, uid, week_start)
+                    st.rerun()
+        elif existing_plan["SuggestedField"] and existing_plan["Applied"]:
+            st.caption("✅ You applied this week's suggested adjustment.")
+
+    plan_history = ac.get_plan_history(conn, uid)
+    if not plan_history.empty and len(plan_history) > 1:
+        with st.expander("📅 Past weekly focus areas"):
+            hist_display = plan_history.copy()
+            hist_display["FocusArea"] = hist_display["FocusArea"].map(lambda k: ac.FOCUS_LABELS.get(k, k))
+            hist_display["Applied"] = hist_display["Applied"].map(lambda a: "✅" if a else "—")
+            st.dataframe(hist_display, use_container_width=True, hide_index=True)
 
 elif page == "⭐ Upgrade to Pro":
     st.title("⭐ Upgrade to MyFitPro Pro")

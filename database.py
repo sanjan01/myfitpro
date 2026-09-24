@@ -190,3 +190,19 @@ conn.commit()
 cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS bodyfat_range TEXT")
 cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS build_note TEXT")
 conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS ai_coach_log (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    week_start TEXT NOT NULL,
+    focus_area TEXT,
+    plan_text TEXT,
+    suggested_field TEXT,
+    suggested_value REAL,
+    applied BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(user_id, week_start)
+)
+""")
+conn.commit()
