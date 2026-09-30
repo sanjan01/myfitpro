@@ -206,3 +206,17 @@ CREATE TABLE IF NOT EXISTS ai_coach_log (
 )
 """)
 conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS exercise_form_logs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    exercise_name TEXT,
+    media_type TEXT,
+    rating TEXT,
+    feedback TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+)
+""")
+conn.commit()

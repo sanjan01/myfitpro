@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import digital_twin as dt
 import body_composition as bc
 import ai_coach as ac
+import form_analysis as fm
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -277,7 +278,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔬 AI Body Composition","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -635,6 +636,79 @@ elif page == "🔬 AI Body Composition":
                 if pd.notna(row["Build"]) and row["Build"]:
                     st.caption(f"Build: {row['Build']}")
                 st.markdown(row["Analysis"])
+
+elif page == "🎥 Form Check":
+    st.header("🎥 AI Form Check")
+    st.caption("Upload a short clip or photo of a lift and get technique feedback from AI. Not a substitute for a certified trainer — stop and check with one if anything hurts.")
+
+    FORM_EXERCISES = [
+        "Squat", "Deadlift", "Bench Press", "Overhead Press", "Barbell Row",
+        "Pull-Up", "Push-Up", "Lunge", "Plank", "Romanian Deadlift",
+        "Bulgarian Split Squat", "Hip Thrust", "Other",
+    ]
+
+    def _rating_badge(rating):
+        colors = {"Good Form": "🟢", "Minor Issues": "🟡", "Needs Work": "🟠", "Unclear": "⚪"}
+        return f"{colors.get(rating, '⚪')} {rating}"
+
+    def _render_form_result(rating, feedback):
+        st.subheader(_rating_badge(rating))
+        st.markdown(feedback)
+        st.caption("This is AI-assisted visual feedback on technique, not a medical or injury assessment.")
+
+    exercise_choice = st.selectbox("Which exercise is this?", FORM_EXERCISES, key="fm_exercise_select")
+    exercise_name = exercise_choice
+    if exercise_choice == "Other":
+        exercise_name = st.text_input("Exercise name", key="fm_exercise_other") or "this exercise"
+
+    tab_photo, tab_video = st.tabs(["📷 Photo", "🎥 Video"])
+
+    with tab_photo:
+        photo = st.file_uploader("Upload a photo of yourself mid-rep", type=["jpg", "jpeg", "png"], key="fm_photo_upload")
+        if photo is not None:
+            st.image(photo, use_container_width=True)
+            if st.button("🎥 Analyze My Form", use_container_width=True, key="fm_analyze_photo"):
+                with st.spinner("Looking at your technique..."):
+                    try:
+                        rating, feedback = fm.analyze_form_photo(photo.getvalue(), photo.name, exercise_name, st.secrets["GEMINI_API_KEY"])
+                        st.session_state["fm_last_photo_result"] = (rating, feedback)
+                        fm.save_form_check(conn, cursor, uid, str(today), exercise_name, "photo", rating, feedback)
+                    except Exception as e:
+                        st.error(f"Couldn't analyze that photo: {e}")
+        if st.session_state.get("fm_last_photo_result"):
+            _render_form_result(*st.session_state["fm_last_photo_result"])
+
+    with tab_video:
+        st.caption(f"Upload a short clip (a few reps, under {fm.MAX_VIDEO_BYTES // 1_000_000}MB) from a side or 3/4 angle for the clearest read.")
+        vid = st.file_uploader("Upload a form-check video", type=["mp4", "mov", "webm"], key="fm_video_upload")
+        if vid is not None:
+            st.video(vid)
+            if st.button("🎥 Analyze My Form", use_container_width=True, key="fm_analyze_video"):
+                with st.spinner("Watching your reps... this can take a bit longer than a photo."):
+                    try:
+                        rating, feedback = fm.analyze_form_video(vid.getvalue(), vid.name, exercise_name, st.secrets["GEMINI_API_KEY"])
+                        st.session_state["fm_last_video_result"] = (rating, feedback)
+                        fm.save_form_check(conn, cursor, uid, str(today), exercise_name, "video", rating, feedback)
+                    except ValueError as e:
+                        st.warning(str(e))
+                    except Exception as e:
+                        st.error(f"Couldn't analyze that video: {e}")
+        if st.session_state.get("fm_last_video_result"):
+            _render_form_result(*st.session_state["fm_last_video_result"])
+
+    st.divider()
+    st.subheader("Past Form Checks")
+    try:
+        fm_history = fm.get_form_history(conn, uid)
+    except Exception:
+        fm_history = None
+    if fm_history is None or fm_history.empty:
+        st.caption("No saved form checks yet — run one above.")
+    else:
+        for _, row in fm_history.iterrows():
+            icon = "🎥" if row["Type"] == "video" else "📷"
+            with st.expander(f"{icon} {row['Date']} — {row['Exercise']} — {_rating_badge(row['Rating'])}"):
+                st.markdown(row["Feedback"])
 
 elif page == "🧬 Digital Twin":
     st.header("🧬 Digital Twin — Physiq Score")
