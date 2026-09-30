@@ -14,6 +14,7 @@ import digital_twin as dt
 import body_composition as bc
 import ai_coach as ac
 import form_analysis as fm
+import webcam as cam
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -576,8 +577,25 @@ elif page == "🔬 AI Body Composition":
         os.makedirs(pd_dir, exist_ok=True)
         photos = sorted(os.listdir(pd_dir), reverse=True) if os.path.exists(pd_dir) else []
 
-        if not photos:
-            st.info("No progress photos yet. Upload one on the '📸 Progress Photos' page first, then come back here to analyze it.")
+        BC_SAVED, BC_LIVE = "🗂️ Saved progress photo", "📷 Take one now"
+        if "bc_preselect_photo" in st.session_state:
+            st.session_state["bc_photo_mode"] = BC_SAVED  # came from Progress Photos' Analyze button
+        bc_mode = st.radio("Photo source", [BC_SAVED, BC_LIVE], horizontal=True, key="bc_photo_mode", label_visibility="collapsed")
+
+        if bc_mode == BC_LIVE:
+            shot = st.camera_input("Take a photo to analyze", key="bc_camera")
+            if shot is not None and st.button("🔬 Analyze Photo with AI", use_container_width=True, key="bc_analyze_camera"):
+                with st.spinner("Looking at your photo..."):
+                    try:
+                        score, bodyfat, build, analysis = bc.analyze_photo(shot.getvalue(), "camera.jpg", st.secrets["GEMINI_API_KEY"])
+                        st.session_state["bc_last_photo_result"] = (score, bodyfat, build, analysis)
+                        bc.save_analysis(conn, cursor, uid, str(today), "live camera photo", "photo", score, bodyfat, build, analysis)
+                    except Exception as e:
+                        st.error(f"Couldn't analyze that photo: {e}")
+            if st.session_state.get("bc_last_photo_result"):
+                _render_bc_result(*st.session_state["bc_last_photo_result"])
+        elif not photos:
+            st.info("No progress photos yet. Switch to '📷 Take one now' above, or upload one on the '📸 Progress Photos' page.")
         else:
             preselect = st.session_state.pop("bc_preselect_photo", None)
             default_index = photos.index(preselect) if preselect in photos else 0
@@ -600,17 +618,15 @@ elif page == "🔬 AI Body Composition":
                     _render_bc_result(*st.session_state["bc_last_photo_result"])
 
     with tab_video:
-        st.caption(f"Upload a short clip (a few seconds, under {bc.MAX_VIDEO_BYTES // 1_000_000}MB) for the same kind of read, from video instead of a still photo.")
-        vid = st.file_uploader("Upload a progress video", type=["mp4", "mov", "webm"], key="bc_video_upload")
-        if vid is not None:
-            st.video(vid)
+        st.caption(f"Upload or record a short clip (a few seconds, under {bc.MAX_VIDEO_BYTES // 1_000_000}MB) for the same kind of read, from video instead of a still photo.")
+        video_bytes, video_name = cam.video_input("bc", upload_label="Upload a progress video")
+        if video_bytes:
             if st.button("🔬 Analyze Video with AI", use_container_width=True, key="bc_analyze_video"):
                 with st.spinner("Watching your video... this can take a bit longer than a photo."):
                     try:
-                        video_bytes = vid.getvalue()
-                        score, bodyfat, build, analysis = bc.analyze_video(video_bytes, vid.name, st.secrets["GEMINI_API_KEY"])
+                        score, bodyfat, build, analysis = bc.analyze_video(video_bytes, video_name, st.secrets["GEMINI_API_KEY"])
                         st.session_state["bc_last_video_result"] = (score, bodyfat, build, analysis)
-                        bc.save_analysis(conn, cursor, uid, str(today), vid.name, "video", score, bodyfat, build, analysis)
+                        bc.save_analysis(conn, cursor, uid, str(today), video_name, "video", score, bodyfat, build, analysis)
                     except ValueError as e:
                         st.warning(str(e))
                     except Exception as e:
@@ -664,13 +680,12 @@ elif page == "🎥 Form Check":
     tab_photo, tab_video = st.tabs(["📷 Photo", "🎥 Video"])
 
     with tab_photo:
-        photo = st.file_uploader("Upload a photo of yourself mid-rep", type=["jpg", "jpeg", "png"], key="fm_photo_upload")
-        if photo is not None:
-            st.image(photo, use_container_width=True)
+        photo_bytes, photo_name = cam.photo_input("fm", upload_label="Upload a photo of yourself mid-rep", camera_label="Snap yourself mid-rep")
+        if photo_bytes:
             if st.button("🎥 Analyze My Form", use_container_width=True, key="fm_analyze_photo"):
                 with st.spinner("Looking at your technique..."):
                     try:
-                        rating, feedback = fm.analyze_form_photo(photo.getvalue(), photo.name, exercise_name, st.secrets["GEMINI_API_KEY"])
+                        rating, feedback = fm.analyze_form_photo(photo_bytes, photo_name, exercise_name, st.secrets["GEMINI_API_KEY"])
                         st.session_state["fm_last_photo_result"] = (rating, feedback)
                         fm.save_form_check(conn, cursor, uid, str(today), exercise_name, "photo", rating, feedback)
                     except Exception as e:
@@ -679,14 +694,13 @@ elif page == "🎥 Form Check":
             _render_form_result(*st.session_state["fm_last_photo_result"])
 
     with tab_video:
-        st.caption(f"Upload a short clip (a few reps, under {fm.MAX_VIDEO_BYTES // 1_000_000}MB) from a side or 3/4 angle for the clearest read.")
-        vid = st.file_uploader("Upload a form-check video", type=["mp4", "mov", "webm"], key="fm_video_upload")
-        if vid is not None:
-            st.video(vid)
+        st.caption(f"Upload or record a short clip (a few reps, under {fm.MAX_VIDEO_BYTES // 1_000_000}MB) from a side or 3/4 angle for the clearest read.")
+        video_bytes, video_name = cam.video_input("fm", upload_label="Upload a form-check video")
+        if video_bytes:
             if st.button("🎥 Analyze My Form", use_container_width=True, key="fm_analyze_video"):
                 with st.spinner("Watching your reps... this can take a bit longer than a photo."):
                     try:
-                        rating, feedback = fm.analyze_form_video(vid.getvalue(), vid.name, exercise_name, st.secrets["GEMINI_API_KEY"])
+                        rating, feedback = fm.analyze_form_video(video_bytes, video_name, exercise_name, st.secrets["GEMINI_API_KEY"])
                         st.session_state["fm_last_video_result"] = (rating, feedback)
                         fm.save_form_check(conn, cursor, uid, str(today), exercise_name, "video", rating, feedback)
                     except ValueError as e:
@@ -1376,15 +1390,14 @@ elif page == "💉 Body Fat Calculator":
 
 elif page == "📸 Progress Photos":
     st.title("📸 Progress Photos")
-    st.caption("Upload a photo — the angle (Front/Back/Side) is detected automatically, no need to pick it yourself.")
+    st.caption("Upload a photo or take one with your camera — the angle (Front/Back/Side) is detected automatically.")
     pd_dir=f"data/photos_{uid}"; os.makedirs(pd_dir,exist_ok=True)
     phd=st.date_input("Date",value=today)
-    upl=st.file_uploader("Upload Photo",type=["jpg","jpeg","png"])
-    if upl and st.button("💾 Save Photo",use_container_width=True):
-        image_bytes = upl.getvalue()
+    image_bytes, image_name = cam.photo_input("pp", upload_label="Upload Photo", camera_label="Take a progress photo")
+    if image_bytes and st.button("💾 Save Photo",use_container_width=True):
         with st.spinner("Detecting angle..."):
             try:
-                detected = bc.classify_photo_angle(image_bytes, upl.name, st.secrets["GEMINI_API_KEY"])
+                detected = bc.classify_photo_angle(image_bytes, image_name, st.secrets["GEMINI_API_KEY"])
             except Exception:
                 detected = "Unclear"
         safe_label = detected.replace(" ", "_")
