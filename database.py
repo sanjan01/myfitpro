@@ -1,19 +1,127 @@
+import threading
+
 import psycopg2
 import streamlit as st
 
-# keepalives_* prevent Supabase's pooler (and NATs/firewalls) from silently
-# dropping an idle connection during a long-running local dev session or a
-# Streamlit Cloud instance that's been sitting open — without these, the next
-# query after a period of inactivity fails with "server closed the connection
-# unexpectedly". A dropped connection still requires restarting the app once
-# it happens, but this makes it much less likely to happen at all.
-conn = psycopg2.connect(
-    st.secrets["DATABASE_URL"],
-    keepalives=1,
-    keepalives_idle=30,
-    keepalives_interval=10,
-    keepalives_count=5,
-)
+# ---------------------------------------------------------------------------
+# Self-healing database connection
+#
+# The app shares one Postgres connection for its whole lifetime. If that
+# connection drops (laptop sleep, Wi-Fi blip, Supabase's pooler recycling an
+# idle connection), psycopg2 raises "server closed the connection
+# unexpectedly" once and then "cursor already closed" on every query after
+# that — until the app is restarted. `conn` and `cursor` below are drop-in
+# stand-ins that reconnect and retry the query instead, so every other module
+# can keep using `conn` / `cursor` exactly as before.
+#
+# They also fix two shared-connection hazards:
+# - Each thread (each Streamlit script run) gets its own real cursor, so two
+#   users' queries running at the same moment can't read each other's results.
+# - After a failed SQL statement the connection is rolled back, so one bad
+#   query can't leave the shared connection stuck in "current transaction is
+#   aborted" for every user.
+#
+# keepalives_* still help prevent idle drops in the first place.
+# ---------------------------------------------------------------------------
+
+_CONNECT_KWARGS = dict(keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=5)
+_DROP_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
+
+
+class _SelfHealingConnection:
+    def __init__(self, dsn):
+        self._dsn = dsn
+        self._lock = threading.RLock()
+        self._conn = None
+        self.reconnects = 0
+        self._open()
+
+    def _open(self):
+        self._conn = psycopg2.connect(self._dsn, **_CONNECT_KWARGS)
+
+    def raw(self):
+        """The live psycopg2 connection, reopened first if it has closed."""
+        with self._lock:
+            if self._conn is None or self._conn.closed:
+                self._open()
+                self.reconnects += 1
+            return self._conn
+
+    def replace_if_dead(self, dead):
+        """Reopen after `dead` failed — unless another thread already did."""
+        with self._lock:
+            if self._conn is dead or self._conn is None or self._conn.closed:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._open()
+                self.reconnects += 1
+            return self._conn
+
+    def cursor(self, *args, **kwargs):
+        # pandas.read_sql_query(sql, conn) calls conn.cursor(); hand it a
+        # self-healing cursor too, so DataFrame reads survive a drop as well.
+        return _SelfHealingCursor(self)
+
+    def commit(self):
+        return self.raw().commit()
+
+    def rollback(self):
+        with self._lock:
+            c = self._conn
+            if c is None or c.closed:
+                return None  # nothing to roll back; next query reconnects
+            try:
+                return c.rollback()
+            except _DROP_ERRORS:
+                return None
+
+    def __getattr__(self, name):
+        return getattr(self.raw(), name)
+
+
+class _SelfHealingCursor:
+    """Behaves like a psycopg2 cursor. Keeps one real cursor per thread, and
+    if the connection has died, reconnects and retries the statement once.
+    Retrying is safe: the app commits explicitly, and a dropped connection's
+    uncommitted work was already rolled back by the server."""
+
+    def __init__(self, owner):
+        self._owner = owner
+        self._local = threading.local()
+
+    def _real(self):
+        loc = self._local
+        live = self._owner.raw()
+        cur = getattr(loc, "cur", None)
+        if cur is None or cur.closed or getattr(loc, "conn", None) is not live:
+            loc.cur, loc.conn = live.cursor(), live
+        return loc.cur
+
+    def execute(self, query, vars=None):
+        cur = self._real()
+        used = self._local.conn
+        try:
+            return cur.execute(query, vars)
+        except _DROP_ERRORS:
+            if not used.closed:   # connection still alive: a genuine SQL error
+                self._owner.rollback()
+                raise
+            self._owner.replace_if_dead(used)
+            return self._real().execute(query, vars)   # one retry on a fresh connection
+        except psycopg2.Error:
+            self._owner.rollback()   # don't leave the shared connection in an aborted transaction
+            raise
+
+    def __iter__(self):
+        return iter(self._real())
+
+    def __getattr__(self, name):
+        return getattr(self._real(), name)
+
+
+conn = _SelfHealingConnection(st.secrets["DATABASE_URL"])
 cursor = conn.cursor()
 
 cursor.execute("""
