@@ -16,6 +16,7 @@ import ai_coach as ac
 import form_analysis as fm
 import webcam as cam
 import prediction as fcast
+import coach_chat as coachai
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -1313,30 +1314,84 @@ elif page == "🗓️ Streak Heatmap":
     else: st.info("No workouts yet!")
 
 elif page == "💬 AI Chatbot":
-    st.title("💬 AI Fitness Chatbot")
-    if "messages" not in st.session_state: st.session_state.messages=[]
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"]): st.markdown(msg["content"])
-    if prompt:=st.chat_input("Ask me anything about fitness..."):
-        st.session_state.messages.append({"role":"user","content":prompt})
-        with st.chat_message("user"): st.markdown(prompt)
-        ctx=f"User: {uname}, goal: {profile.get('goal')}."
-        if not workouts.empty: ctx+=f" Workouts: {len(workouts)}, streak: {get_streak(workouts)} days."
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                try:
-                    resp=call_gemini(
-                        f"You are MyFitPro's AI fitness coach. You ONLY discuss fitness, exercise, workouts, nutrition, "
-                        f"sleep, recovery, and health topics directly related to physical fitness. "
-                        f"If the user asks anything unrelated to fitness (general chit-chat, personal questions about you, "
-                        f"location, weather, coding, or any other off-topic subject), politely decline and say: "
-                        f"'I'm your fitness coach, so I can only help with workouts, nutrition, and fitness questions!' "
-                        f"and nothing else. Do not answer the off-topic question in any way. "
-                        f"{ctx} User says: {prompt}. If this is a genuine fitness question, reply helpfully in 2-4 sentences."
-                    )
-                    st.markdown(resp); st.session_state.messages.append({"role":"assistant","content":resp})
-                except Exception as e: st.error(f"Error: {e}")
-    if st.button("🗑️ Clear Chat"): st.session_state.messages=[]; st.rerun()
+    import streamlit.components.v1 as components
+    st.title("💬 AI Coach")
+    st.caption("Type, attach a photo 📎 (a meal, a machine, your form), or tap the mic 🎤 — in English, ಕನ್ನಡ, हिन्दी, "
+               "தமிழ் or తెలుగు. Answers are based on your own MyFitPro data.")
+
+    # What the coach knows — built from the user's real logs (each source optional)
+    try:
+        _coach_wfc = fcast.forecast(weights, "Date", "Weight", 56)
+    except Exception:
+        _coach_wfc = None
+    try:
+        _coach_plan = ac.get_week_plan(conn, uid, str(ac._week_start(today)))
+    except Exception:
+        _coach_plan = None
+    try:
+        _coach_forms = fm.get_form_history(conn, uid)
+    except Exception:
+        _coach_forms = None
+    coach_ctx = coachai.build_user_context(profile, goals, workouts, weights, get_streak(workouts), twin_result,
+                                           _coach_wfc, _coach_plan, _coach_forms, today=today)
+    with st.expander("🧠 What your coach knows about you"):
+        if coach_ctx:
+            st.markdown("\n".join(f"- {line}" for line in coach_ctx))
+        else:
+            st.caption("Nothing logged yet — log workouts, weight, sleep or meals and your coach will use them.")
+
+    coach_msgs = st.session_state.setdefault("coach_messages", [])
+    last_reply_idx = max((k for k, m in enumerate(coach_msgs) if m["role"] == "assistant"), default=None)
+    for k, m in enumerate(coach_msgs):
+        with st.chat_message("user" if m["role"] == "user" else "assistant"):
+            for img in m.get("images", []):
+                st.image(img, width=220)
+            if m.get("voice"):
+                st.caption("🎤 Voice message")
+            if m.get("text"):
+                st.markdown(m["text"])
+            if k == last_reply_idx:
+                components.html(coachai.read_aloud_html(m["text"]), height=46)
+
+    if coach_msgs and st.button("🗑️ Clear chat", key="coach_clear"):
+        st.session_state.coach_messages = []
+        st.rerun()
+
+    sent = st.chat_input("Ask your coach…", key="coach_input", accept_file="multiple",
+                         file_type=["jpg", "jpeg", "png"], accept_audio=True, max_upload_size=10)
+    if sent:
+        text = (sent.text or "").strip()
+        photos = [cam.normalize_photo(f.getvalue()) for f in (sent.files or [])[:3]]
+        audio = sent.audio
+        audio_bytes = audio.getvalue() if audio is not None else None
+        if text or photos or audio_bytes:
+            user_msg = {"role": "user", "text": text, "images": photos, "voice": bool(audio_bytes)}
+            with st.chat_message("user"):
+                for img in photos:
+                    st.image(img, width=220)
+                if audio_bytes:
+                    st.caption("🎤 Voice message")
+                if text:
+                    st.markdown(text)
+            with st.chat_message("assistant"):
+                with st.spinner("Listening..." if audio_bytes else "Thinking..."):
+                    try:
+                        parts = coachai.new_turn_parts(text, [(b, "image/jpeg") for b in photos], audio_bytes,
+                                                       (audio.type if audio is not None and audio.type else "audio/wav"))
+                        reply = coachai.chat_reply(coachai.history_to_contents(coach_msgs), parts,
+                                                   coachai.system_instruction(uname, coach_ctx, str(today)),
+                                                   st.secrets["GEMINI_API_KEY"])
+                        if audio_bytes:
+                            heard, reply = coachai.parse_voice_reply(reply)
+                            if heard and not text:
+                                user_msg["text"] = heard
+                        coach_msgs.append(user_msg)
+                        coach_msgs.append({"role": "assistant", "text": reply})
+                        st.rerun()
+                    except coachai.QuotaError as e:
+                        st.warning(str(e))
+                    except Exception as e:
+                        st.error(f"Couldn't reach your coach: {e}")
 
 elif page == "🤖 AI Fitness Tips":
     st.title("🤖 AI Fitness Tips")
