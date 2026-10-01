@@ -15,6 +15,7 @@ import body_composition as bc
 import ai_coach as ac
 import form_analysis as fm
 import webcam as cam
+import prediction as fcast
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -279,7 +280,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔮 Progress Prediction","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -542,6 +543,87 @@ if page == "🏠 Dashboard":
             if st.button(label, use_container_width=True, key=f"qa_{target}"):
                 st.session_state.nav_redirect = target; st.rerun()
             
+elif page == "🔮 Progress Prediction":
+    st.header("🔮 Progress Prediction")
+    st.caption("Where you're heading if you keep doing what you've been doing — a trend fitted only to your own logged history. "
+               "The shaded band is the likely range (80%): it widens the further ahead you look, and when your data is sparse or noisy.")
+    horizon_weeks = st.select_slider("Look ahead", options=[4, 8, 12], value=8,
+                                     format_func=lambda w: f"{w} weeks", key="pred_horizon")
+    horizon_days = horizon_weeks * 7
+
+    def _pred_metrics(fc, unit, decimals=1):
+        e = fc["end"]
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.metric("Your trend today", f"{fc['trend_today']:.{decimals}f}{unit}")
+        with c2:
+            st.metric("Change per week", f"{fc['slope_per_week']:+.2f}{unit}")
+        with c3:
+            st.metric(f"In {horizon_weeks} weeks", f"{e['Mean']:.{decimals}f}{unit}")
+        st.caption(f"Likely range in {horizon_weeks} weeks: **{e['Low']:.{decimals}f} – {e['High']:.{decimals}f}{unit}** (80%).")
+
+    def _pred_footnotes(fc, unit):
+        if fc["stale_days"] > 14:
+            st.caption(f"⏳ Your last entry was {fc['stale_days']} days ago, so the range is wider than it would be with recent data.")
+        bt = fc["backtest"]
+        if bt:
+            trend_mae, naive_mae, n_test = bt
+            verdict = "beat" if trend_mae < naive_mae else "did not beat"
+            st.caption(f"🧪 Accuracy check: trained on your earlier entries, the trend predicted your last {n_test} "
+                       f"within ±{trend_mae:.2f}{unit} on average, and {verdict} simply assuming no change (±{naive_mae:.2f}{unit}).")
+        else:
+            st.caption("🧪 An accuracy check unlocks once you have 8 days of entries.")
+        st.caption(f"Based on {fc['n']} days of entries across {fc['span_days']} days. This is a straight-line projection of your "
+                   f"recent trend — real progress usually curves and plateaus, so treat it as a guide, not a promise.")
+
+    tab_pw, tab_pp = st.tabs(["⚖️ Weight", "🧬 Physiq Score"])
+
+    with tab_pw:
+        fc_w = fcast.forecast(weights, "Date", "Weight", horizon_days)
+        if not fc_w["ok"]:
+            st.info(f"⚖️ {fc_w['reason']} Add entries on the '⚖️ Add Weight' page.")
+        else:
+            target_w = goals.get("target_weight")
+            _pred_metrics(fc_w, " kg")
+            if target_w:
+                tw = float(target_w)
+                eta = fcast.eta_to_target(fc_w, tw)
+                status = eta["status"]
+                if status == "at_target":
+                    st.success(f"🎯 You're at your {tw:g} kg target — nice work.")
+                elif status == "on_track":
+                    d = eta["days"]
+                    when = f"~{d} days" if d < 21 else f"~{round(d / 7)} weeks"
+                    st.info(f"🎯 At this pace you'd reach {tw:g} kg around **{eta['date']:%d %b %Y}** ({when}).")
+                elif status == "too_far":
+                    st.info(f"🎯 At this pace, {tw:g} kg is more than two years away — the trend is very gentle.")
+                elif status == "flat":
+                    st.info(f"🎯 Your weight is holding steady, so there's no date for {tw:g} kg on the current trend.")
+                else:
+                    st.warning(f"🎯 Your trend is currently moving away from your {tw:g} kg target.")
+            rate = fcast.weekly_rate_percent(fc_w)
+            if rate > 1.0:
+                st.warning(f"Your trend is changing by about {rate:.1f}% of body weight per week — faster than the roughly 0.5–1% "
+                           f"per week often suggested for sustainable change. Worth checking with a coach or doctor if that isn't intended.")
+            fig_w = fcast.forecast_figure(fc_w, "Weight (kg)", target=target_w, style=styled_chart)
+            st.plotly_chart(fig_w, use_container_width=True, key="pred_weight_chart")
+            _pred_footnotes(fc_w, " kg")
+
+    with tab_pp:
+        try:
+            twin_hist = dt.get_twin_history(conn, uid, days=365)
+        except Exception:
+            twin_hist = pd.DataFrame(columns=["Date", "PhysiqScore"])
+        fc_p = fcast.forecast(twin_hist, "Date", "PhysiqScore", horizon_days, clamp=(0, 100), min_points=5)
+        if not fc_p["ok"]:
+            st.info(f"🧬 {fc_p['reason']} Your Physiq Score is saved once per day you use MyFitPro, so this fills in as you keep logging.")
+        else:
+            _pred_metrics(fc_p, " pts", decimals=0)
+            fig_p = fcast.forecast_figure(fc_p, "Physiq Score", style=styled_chart)
+            fig_p.update_yaxes(range=[0, 100])
+            st.plotly_chart(fig_p, use_container_width=True, key="pred_physiq_chart")
+            _pred_footnotes(fc_p, " pts")
+
 elif page == "🔬 AI Body Composition":
     st.header("🔬 AI Body Composition")
     st.caption("A visual, AI-assisted read of your own progress photos or videos.")
