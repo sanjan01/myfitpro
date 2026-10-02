@@ -99,9 +99,12 @@ def recovery_sleep_score(sleep_log, recovery_log, goals, days=7):
         today = pd.Timestamp(datetime.date.today())
         window = r[r["Date"] >= today - pd.Timedelta(days=days)].dropna(subset=["Recovery_Score"])
         if not window.empty:
-            avg_recovery = window["Recovery_Score"].astype(float).mean()
+            # The Recovery Tracker slider saves 1-10; scale those to 0-100
+            # (values above 10 are treated as already out of 100).
+            vals = window["Recovery_Score"].astype(float)
+            avg_recovery = vals.where(vals > 10, vals * 10).mean()
             sub_scores.append(float(min(max(avg_recovery, 0), 100.0)))
-            notes.append(f"Average self-rated recovery score of {avg_recovery:.0f}/100 in the last {days} days.")
+            notes.append(f"Average self-rated recovery of {avg_recovery / 10:.1f}/10 in the last {days} days.")
 
     if not sub_scores:
         return None, "No sleep or recovery entries logged yet."
