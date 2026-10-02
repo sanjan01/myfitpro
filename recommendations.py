@@ -187,11 +187,15 @@ def recommend(today=None, profile=None, goals=None, workouts=None, weights=None,
             never = [g for g in candidates if g not in trained]
             group = never[0] if never else max(candidates, key=lambda g: trained[g])
             since = trained.get(group)
-            when = "not in your last 60 days of logs" if since is None else (
-                "yesterday" if since == 1 else f"{since} days ago")
             left = weekly_goal - this_week
-            why = (f"{group} was last trained {when}. You've done {this_week}/{weekly_goal} workouts this week"
-                   f" — {left} to go.")
+            if w.empty:
+                why = (f"You haven't logged a workout yet — {group} is a good place to start, and your weekly goal is "
+                       f"{weekly_goal} sessions. Log it on the Add Workout page afterwards so these suggestions can adapt.")
+            else:
+                when = "not in your last 60 days of logs" if since is None else (
+                    "yesterday" if since == 1 else f"{since} days ago")
+                why = (f"{group} was last trained {when}. You've done {this_week}/{weekly_goal} workouts this week"
+                       f" — {left} to go.")
             if sore_groups:
                 why += f" Skipping {', '.join(sorted(sore_groups))} because you logged soreness there."
             priority = 85 if (since is None or since >= 5) else 70
@@ -274,11 +278,6 @@ def recommend(today=None, profile=None, goals=None, workouts=None, weights=None,
             recs.append(_rec("log_weight", "Tracking", 45, "Weigh in this week",
                              f"Your last weigh-in was {gap} days ago, so your Progress Prediction is getting less certain.",
                              "Weigh in at the same time of day a few times a week.", "⚖️ Add Weight"))
-    if w.empty:
-        recs.append(_rec("log_workout", "Tracking", 55, "Log your first workout",
-                         "No workouts logged yet — training recommendations start once there's a little history.",
-                         "Log any session, even a 15-minute walk.", "🏋️ Add Workout"))
-
     recs.sort(key=lambda x: (-x["priority"], x["id"]))
     return recs[:limit]
 
