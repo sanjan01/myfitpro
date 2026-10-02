@@ -17,6 +17,7 @@ import form_analysis as fm
 import webcam as cam
 import prediction as fcast
 import coach_chat as coachai
+import recommendations as reco
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -281,7 +282,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🧬 Digital Twin","🎯 AI Coach","🔮 Progress Prediction","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","✨ For You","🧬 Digital Twin","🎯 AI Coach","🔮 Progress Prediction","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -624,6 +625,66 @@ elif page == "🔮 Progress Prediction":
             fig_p.update_yaxes(range=[0, 100])
             st.plotly_chart(fig_p, use_container_width=True, key="pred_physiq_chart")
             _pred_footnotes(fc_p, " pts")
+
+elif page == "✨ For You":
+    st.title("✨ For You")
+    st.caption("Today's recommendations, built from your own logs. Each one says why — tap a button to tell MyFitPro "
+               "whether it helped, and it learns what to show you.")
+    try:
+        _water_all = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
+                                       conn, params=(uid,))
+        _water_all.columns = ["Date", "Glasses"]
+    except Exception:
+        _water_all = None
+    try:
+        _sore = reco.latest_soreness(conn, uid, today)
+    except Exception:
+        _sore = {}
+    _recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log, recovery_log,
+                           _water_all, _sore, limit=6)
+    try:
+        _answered = reco.responses_for_day(conn, uid, today)
+    except Exception:
+        _answered = {}
+    _show = [r for r in _recs if _answered.get(r["id"]) != "not_for_me"]
+
+    if not _show:
+        st.success("You're all caught up for today. 🎉 Check back tomorrow.")
+    for r in _show:
+        with st.container(border=True):
+            done = _answered.get(r["id"]) == "done"
+            st.markdown(f"**{'✅ ' if done else ''}{r['title']}**  \n:gray[{r['category']}]")
+            st.caption(f"Why: {r['why']}")
+            st.write(r["action"])
+            if r["detail"]:
+                st.markdown("\n".join(f"- {x}" for x in r["detail"]))
+            if _answered.get(r["id"]):
+                st.caption({"done": "✅ Marked done", "helpful": "👍 Marked helpful"}.get(_answered[r["id"]], ""))
+            c1, c2, c3, c4 = st.columns(4)
+            for col, resp, label in ((c1, "done", "✅ Done"), (c2, "helpful", "👍 Helpful"), (c3, "not_for_me", "👎 Not for me")):
+                with col:
+                    if st.button(label, key=f"reco_{r['id']}_{resp}", use_container_width=True):
+                        reco.save_feedback(conn, cursor, uid, today, r, resp)
+                        st.rerun()
+            if r["page"]:
+                with c4:
+                    if st.button("Open →", key=f"reco_{r['id']}_go", use_container_width=True):
+                        st.session_state.nav_redirect = r["page"]
+                        st.rerun()
+
+    with st.expander("📊 How useful have these been?"):
+        try:
+            stats = reco.feedback_stats(conn, uid)
+        except Exception:
+            stats = {"rated": 0}
+        if not stats["rated"]:
+            st.caption("Rate a few recommendations and your stats will appear here.")
+        else:
+            st.metric("Recommendations you found useful", f"{stats['acceptance_rate'] * 100:.0f}%",
+                      help="Done + Helpful, out of every recommendation you rated.")
+            st.caption(f"{stats['accepted']} of {stats['rated']} rated recommendations.")
+            for cat, c in sorted(stats["by_category"].items()):
+                st.caption(f"{cat}: {c['accepted']}/{c['rated']} useful")
 
 elif page == "🔬 AI Body Composition":
     st.header("🔬 AI Body Composition")

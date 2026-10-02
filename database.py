@@ -328,3 +328,17 @@ CREATE TABLE IF NOT EXISTS exercise_form_logs (
 )
 """)
 conn.commit()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS recommendation_feedback (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    rec_id TEXT NOT NULL,
+    category TEXT,
+    response TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(user_id, date, rec_id)
+)
+""")
+conn.commit()
