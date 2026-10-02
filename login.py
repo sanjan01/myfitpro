@@ -79,7 +79,10 @@ def styled_chart(fig, height=350):
         xaxis=dict(gridcolor="#222222"),
         yaxis=dict(gridcolor="#222222"),
     )
-    fig.update_traces(line=dict(color="#FF4B4B", width=3)) if fig.data and hasattr(fig.data[0], "line") else None
+    # A plain `if` statement, not a bare `x if c else None` expression: Streamlit "magic"
+    # displays bare expressions, which drew every line chart twice and printed "None".
+    if fig.data and hasattr(fig.data[0], "line"):
+        fig.update_traces(line=dict(color="#FF4B4B", width=3))
     return fig    
 
 st.set_page_config(page_title="MyFitPro", page_icon="🏋️", layout="wide")
