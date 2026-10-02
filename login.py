@@ -490,7 +490,13 @@ if page == "🏠 Dashboard":
         col1,col2=st.columns(2)
         with col1:
             st.subheader("🎯 Weight Goal")
-            progress_pct = min(cw/tw,1.0) if tw else 0
+            # Progress from the FIRST logged weight toward the target, so it works
+            # for losing and gaining (current/target showed 100% for anyone losing).
+            sw = float(weights.iloc[0]["Weight"])
+            if tw and abs(sw - tw) > 0.05:
+                progress_pct = max(0.0, min((sw - cw) / (sw - tw), 1.0))
+            else:
+                progress_pct = 1.0 if tw and abs(cw - tw) <= 0.5 else 0.0
             st.progress(progress_pct)
             st.write(f"{cw} kg → {tw} kg  •  {round(progress_pct*100)}% there")
         with col2:
