@@ -272,26 +272,70 @@ def plain_text_for_speech(md):
 def read_aloud_html(text, label="🔊 Read aloud"):
     """A self-contained button (for st.components.v1.html) that speaks `text`
     with the browser's speech synthesis. Text is JSON-encoded so quotes,
-    newlines, and '</script>' in a reply can't break out of the script."""
+    newlines, and '</script>' in a reply can't break out of the script.
+
+    Hardened against Chrome/Edge speech quirks: a stuck/paused queue is reset
+    (cancel + resume) before speaking; the utterance is kept referenced so it
+    can't be garbage-collected mid-speech; long text is split into sentences
+    (online voices cut off after ~15 s); local voices are preferred because
+    online ones can fail silently; and if speech hasn't started within 4 s (even if the
+    browser claims to be 'speaking'), or errors, the button says so instead of sitting on "Stop" in silence."""
     spoken = plain_text_for_speech(text)
     payload = json.dumps(spoken).replace("</", "<\\/")
     lang = json.dumps(speech_lang(spoken))
+    lbl = json.dumps(label)
     return f"""
 <button id="say" style="background:#1A1A1A;color:#EEE;border:1px solid #333;border-radius:8px;
   padding:6px 14px;font:14px sans-serif;cursor:pointer">{html.escape(label)}</button>
 <script>
-const text = {payload}, lang = {lang};
+const text = {payload}, lang = {lang}, LABEL = {lbl};
 const btn = document.getElementById("say");
+let active = false, timer = null;
+window.__mfpUtterances = [];
+function done(msg) {{
+  active = false; clearTimeout(timer);
+  btn.textContent = msg || LABEL;
+}}
+function pickVoice(s) {{
+  const vs = (s.getVoices && s.getVoices()) || [];
+  const norm = v => (v.lang || "").replace("_", "-");
+  const base = lang.slice(0, 2);
+  return vs.find(v => norm(v) === lang && v.localService) || vs.find(v => norm(v) === lang)
+      || vs.find(v => norm(v).startsWith(base) && v.localService) || vs.find(v => norm(v).startsWith(base)) || null;
+}}
+function chunks(t) {{
+  if (t.length <= 180) return [t];
+  const parts = t.match(/[^.!?।]+[.!?।]*\\s*/g) || [t];
+  const out = []; let cur = "";
+  for (const p of parts) {{
+    if ((cur + p).length > 180 && cur) {{ out.push(cur.trim()); cur = ""; }}
+    cur += p;
+  }}
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}}
 btn.onclick = () => {{
   const s = window.speechSynthesis;
-  if (!s) {{ btn.textContent = "Speech not supported in this browser"; return; }}
-  if (s.speaking) {{ s.cancel(); btn.textContent = {json.dumps(label)}; return; }}
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang;
-  const v = s.getVoices().find(v => v.lang && v.lang.replace("_","-").startsWith(lang.slice(0,2)));
-  if (v) u.voice = v;
-  u.onend = () => btn.textContent = {json.dumps(label)};
-  btn.textContent = "⏹ Stop";
-  s.speak(u);
+  if (!s || typeof SpeechSynthesisUtterance === "undefined") {{ done("Speech not supported in this browser"); return; }}
+  if (active) {{ s.cancel(); done(); return; }}
+  try {{ s.cancel(); if (s.resume) s.resume(); }} catch (e) {{}}
+  const voice = pickVoice(s), parts = chunks(text);
+  let started = false;
+  active = true; btn.textContent = "⏹ Stop";
+  parts.forEach((part, i) => {{
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = voice ? voice.lang : lang;
+    if (voice) u.voice = voice;
+    u.volume = 1; u.rate = 1;
+    u.onstart = () => {{ started = true; }};
+    u.onerror = e => {{ if (e && e.error !== "interrupted" && e.error !== "canceled") done("⚠️ Couldn't speak (" + (e.error || "error") + ") — tap to retry"); }};
+    if (i === parts.length - 1) u.onend = () => done();
+    window.__mfpUtterances.push(u);
+    s.speak(u);
+  }});
+  timer = setTimeout(() => {{
+    if (active && !started) {{ s.cancel(); done("🔇 No sound? Check volume, then tap again"); }}
+  }}, 4000);
 }};
+if (window.speechSynthesis && speechSynthesis.getVoices) speechSynthesis.getVoices();
 </script>"""
