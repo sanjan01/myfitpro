@@ -65,7 +65,7 @@ The model beats the baseline and its uncertainty range is well calibrated.
 
 ## 4. Test suite
 
-### In this repository (`tests/`, 104 tests, run anywhere)
+### In this repository (`tests/`, 134 tests, run anywhere)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -75,8 +75,9 @@ The model beats the baseline and its uncertainty range is well calibrated.
 | `test_prediction.py` | 20 | Regression, prediction intervals, holdout backtest, edge cases |
 | `test_recommendations.py` | 26 | Every recommendation rule, explanations, ranking, feedback stats |
 | `test_evaluation.py` | 9 | Walk-forward backtest, calibration, no-future-peeking, usage metrics |
+| `test_groot.py` | 30 | Groot: argument validation and units, write cap, tool-calling loop (mocked Gemini), undo safety, briefing |
 
-### Integration tests run during development (82 more)
+### Integration tests run during development (89 more)
 
 These need a local PostgreSQL 16, ffmpeg and a headless browser, so they were
 run in the development environment rather than shipped in `tests/`:
@@ -89,10 +90,12 @@ run in the development environment rather than shipped in `tests/`:
   `AppTest` — AI Coach, Form Check, Progress Prediction, ✨ For You,
   Dashboard summary and 🧪 Evaluation (40 tests), plus the live camera / phone
   upload widget (10 tests).
+- Groot on the real `login.py` and PostgreSQL: logging writes real rows, Undo deletes exactly those rows,
+  implausible values are refused, forecasts use real data, navigation works (7 tests).
 - Phone media handling: rotated iPhone videos, large-video shrinking with
   libx264, 30-second cap, EXIF-rotated photos, corrupt files (12 tests).
 
-**Total: 186 tests, all passing.**
+**Total: 223 tests, all passing.**
 
 ## 5. Bugs found by testing
 
