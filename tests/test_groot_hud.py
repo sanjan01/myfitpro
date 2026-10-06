@@ -50,12 +50,12 @@ class Panel(unittest.TestCase):
     def tearDownClass(cls):
         cls.browser.close(); cls.pw.stop()
 
-    def page(self, deny=False, brief=False):
+    def page(self, deny=False, awake=True):
         ctx = self.browser.new_context()
         pg = ctx.new_page()
         pg.add_init_script(FAKES + ("window.__deny = true;" if deny else ""))
         pg.goto("file://" + HTML)
-        pg.evaluate("a => window.__render(a)", {"today": 0.4, "reply": None, "brief_needed": brief})
+        pg.evaluate("a => window.__render(a)", {"today": 0.4, "reply": None, "awake": awake})
         time.sleep(0.15)
         return pg
 
@@ -66,7 +66,7 @@ class Panel(unittest.TestCase):
         pg.evaluate("t => window.__say(t)", text); time.sleep(0.05)
 
     def render(self, pg, r, **kw):
-        a = {"today": 0.5, "reply": r, "brief_needed": False}; a.update(kw)
+        a = {"today": 0.5, "reply": r, "awake": True}; a.update(kw)
         pg.evaluate("a => window.__render(a)", a); time.sleep(0.1)
 
     def test_listens_all_the_time_without_wake_word(self):
@@ -145,12 +145,56 @@ class Panel(unittest.TestCase):
         self.assertEqual(pg.evaluate("window.__hud.state()"), "listening")
         self.assertTrue(pg.evaluate("__recs[__recs.length-1].on"))
 
-    def test_greets_on_open(self):
-        pg = self.page(brief=True)
-        self.assertEqual([x["type"] for x in self.sent(pg)], ["brief"])
-        self.render(pg, reply(3, user=None, actions=[], text="Good evening, Demo. So far today..."), brief_needed=True)
-        self.assertEqual([x["type"] for x in self.sent(pg)], ["brief"])           # asked once
+    def test_asleep_after_sign_in_until_wake_word(self):
+        pg = self.page(awake=False)
+        self.assertEqual(pg.inner_text("#mic").strip(), "Asleep")
+        self.assertEqual(pg.evaluate("document.getElementById('hud').dataset.state"), "asleep")
+        self.assertTrue(pg.evaluate("__recs[0].on"))                 # the mic is on, but only for the wake word
+        self.say(pg, "I drank two glasses of water")
+        self.say(pg, "undo")
+        self.assertEqual(self.sent(pg), [])                          # ignored while asleep
+        self.assertEqual(pg.evaluate("__audios.length"), 0)
+        self.say(pg, "Hey Groot")
+        w = self.sent(pg)
+        self.assertEqual([(x["type"], x["text"]) for x in w], [("wake", "")])
+        self.assertTrue(pg.evaluate("window.__hud.awake()"))
+        # the app answers with the greeting and confirms Groot is awake
+        self.render(pg, reply(3, user=None, actions=[], text="Good evening, Demo. Today you've put in..."), awake=True)
         self.assertEqual(pg.evaluate("__audios.length"), 1)
+        time.sleep(0.9)
+        self.assertEqual(pg.inner_text("#mic").strip(), "Listening")
+        self.say(pg, "I drank two glasses of water")                 # now no wake word is needed
+        self.assertEqual(self.sent(pg)[-1]["type"], "say")
+
+    def test_wake_word_with_command_in_one_breath(self):
+        pg = self.page(awake=False)
+        self.say(pg, "Hey Groot I drank two glasses of water")
+        w = self.sent(pg)[-1]
+        self.assertEqual((w["type"], w["text"]), ("wake", "I drank two glasses of water"))
+
+    def test_go_to_sleep_by_voice_and_when_idle(self):
+        pg = self.page()
+        self.say(pg, "go to sleep")
+        s = self.sent(pg)[-1]
+        self.assertEqual((s["type"], s["auto"]), ("sleep", False))
+        self.assertFalse(pg.evaluate("window.__hud.awake()"))
+        self.render(pg, reply(11, user=None, actions=[], text="Fine. Wake me when you're serious."), awake=False)
+        time.sleep(0.9)
+        self.assertEqual(pg.inner_text("#mic").strip(), "Asleep")
+        self.say(pg, "I drank water today")
+        self.assertEqual(self.sent(pg)[-1]["type"], "sleep")       # nothing new sent
+        # idle: dozes off on its own
+        pg2 = self.page()
+        pg2.evaluate("window.__hud.setIdle(300)"); time.sleep(1.6)
+        s = self.sent(pg2)[-1]
+        self.assertEqual((s["type"], s["auto"]), ("sleep", True))
+        self.assertEqual(pg2.inner_text("#mic").strip(), "Asleep")
+
+    def test_greets_on_open(self):
+        pg = self.page(awake=False)
+        self.assertEqual(self.sent(pg), [])                          # no greeting until woken
+        self.say(pg, "ok groot")
+        self.assertEqual(self.sent(pg)[-1]["type"], "wake")
 
     def test_opens_page_after_speaking(self):
         pg = self.page()
@@ -219,6 +263,8 @@ class Helpers(unittest.TestCase):
         self.assertEqual(ne({"type": "undo", "ts": 3, "reply": 9, "i": "1"}, 1)["i"], 1)
 
     def test_voice_undo_phrases(self):
+        self.assertIsNotNone(groot_hud.new_event({"type": "wake", "ts": 5}, 1))
+        self.assertEqual(groot_hud.new_event({"type": "sleep", "ts": 6, "auto": 1}, 1)["auto"], True)
         for t in ["undo", "Undo that.", "cancel that", "remove the last one", "delete my last entry", "please undo it"]:
             self.assertTrue(groot_hud.is_voice_undo(t), t)
         for t in ["undo my whole week of workouts and start a new plan", "I want to cancel my gym membership", "remove sugar from my diet"]:

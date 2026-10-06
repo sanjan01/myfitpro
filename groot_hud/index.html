@@ -15,12 +15,13 @@
 html,body{margin:0;background:transparent;color:var(--text);font:400 15px/1.45 "Poppins","Segoe UI",system-ui,sans-serif}
 button,select,input{font:inherit;color:inherit}
 #hud{position:relative;display:grid;grid-template-columns:160px 1fr;gap:16px;align-items:center;
-  background:radial-gradient(circle at 80px 42%,rgba(120,10,10,.18) 0%,transparent 50%),linear-gradient(160deg,var(--card-a),var(--card-b));
+  background:transparent;
   border:1px solid var(--edge);border-radius:16px;padding:14px 16px;overflow:hidden;
   transition:border-color .35s cubic-bezier(.22,1,.36,1),box-shadow .35s cubic-bezier(.22,1,.36,1)}
-#hud:hover{border-color:rgba(160,20,20,.45);box-shadow:0 12px 30px rgba(120,10,10,.25)}
-#hud[data-state="speaking"]{--glow:#c41a1a;border-color:rgba(200,25,25,.4);box-shadow:0 0 30px rgba(160,15,15,.3)}
-#hud[data-state="muted"]{--glow:#2a2a2e}
+#hud:hover{border-color:rgba(255,255,255,.1)}
+#hud[data-state="speaking"]{--glow:#c41a1a}
+#hud[data-state="muted"],#hud[data-state="asleep"]{--glow:#2a2a2e}
+#hud[data-state="asleep"] #eyes{filter:brightness(.3)}
 #hud[data-state="blocked"]{--glow:#ff2d2d}
 
 /* orb: a red reactor */
@@ -58,7 +59,11 @@ button,select,input{font:inherit;color:inherit}
 #mic[aria-pressed="false"]{border-color:rgba(255,255,255,.08)}
 @keyframes beat{50%{transform:scale(1.35)}}
 #you{color:var(--muted);font-size:13px;min-height:20px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#say{font-size:15.5px;font-weight:500;line-height:1.45;margin-top:1px;flex:1;max-height:92px;overflow-y:auto}
+#say{font-size:15.5px;font-weight:500;line-height:1.45;margin-top:1px;flex:1;max-height:92px;overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:#3a1212 transparent}
+#say::-webkit-scrollbar{width:4px}
+#say::-webkit-scrollbar-track{background:transparent}
+#say::-webkit-scrollbar-thumb{background:#3a1212;border-radius:4px}
 #say.idle{color:var(--muted);font-weight:400}
 #note{color:#ff6b6b;font-size:12.5px}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
@@ -114,7 +119,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-o
       <button id="mic" aria-pressed="true" title="Groot listens all the time while the Dashboard is open"><i></i><span>Listening</span></button>
     </div>
     <div id="you"></div>
-    <div id="say" class="idle" aria-live="polite">Talk. I'm listening.</div>
+    <div id="say" class="idle" aria-live="polite">Asleep. Say “Hey Groot” to wake me.</div>
     <div id="note"></div>
     <div class="acts" id="acts"></div>
     <form id="f" autocomplete="off"><input id="q" placeholder="Or type it…" aria-label="Message Groot">
@@ -148,9 +153,14 @@ function setToday(f){ f = Math.max(0, Math.min(1, f || 0)); const c = 2*Math.PI*
 
 // ---------------- settings ----------------
 let lang = store.get("groot_lang", "en-IN"), listen = store.get("groot_listen", "1") === "1";
+// Groot starts asleep after every sign-in: it only hears "Hey Groot" until woken.
+let awake = false, lastActivity = Date.now();
+let IDLE_MS = 5 * 60 * 1000;                     // dozes off again after 5 quiet minutes
+const SLEEP = /^(please\s+)?(go\s+to\s+sleep|sleep|go\s+offline|good\s*night|bye|goodbye|that'?s\s+all|stop\s+listening|shut\s+down)(\s+(groot|now|please))*$/i;
 $("lang").value = lang;
 $("lang").addEventListener("change", () => { lang = $("lang").value; store.set("groot_lang", lang); stopRec(); rec = null; settle(); });
-function drawMic(){ $("mic").setAttribute("aria-pressed", listen ? "true" : "false"); $("mic").querySelector("span").textContent = listen ? "Listening" : "Mic off"; }
+function drawMic(){ $("mic").setAttribute("aria-pressed", listen && awake ? "true" : "false");
+  $("mic").querySelector("span").textContent = !listen ? "Mic off" : awake ? "Listening" : "Asleep"; }
 drawMic();
 $("mic").addEventListener("click", () => { listen = !listen; store.set("groot_listen", listen ? "1" : "0"); drawMic(); blocked = false; ctx(); settle(); });
 
@@ -177,7 +187,10 @@ function findWake(text){
 // ---------------- state ----------------
 // listening | busy (Groot working — looks exactly like listening) | speaking | muted | blocked | nosupport | tap
 let state = "listening", busyTimer = null;
-function setState(s, note){ state = s; $("hud").dataset.state = s === "busy" ? "listening" : s; $("note").textContent = note || ""; setHeight(); }
+function setState(s, note){ state = s; const v = s === "busy" ? "listening" : s;
+  $("hud").dataset.state = v === "listening" && !awake ? "asleep" : v; $("note").textContent = note || ""; drawMic();
+  if ($("say").classList.contains("idle")) $("say").textContent = awake ? "Talk. I'm listening." : "Asleep. Say “Hey Groot” to wake me.";
+  setHeight(); }
 
 // ---------------- continuous speech recognition ----------------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -212,9 +225,23 @@ function settle(){
   if (!listen) { stopRec(); setState("muted"); return; }
   setState("listening"); startRec();
 }
+function wakeUp(after){
+  awake = true; lastActivity = Date.now(); beep(); stopSpeaking(); stopRec(); setState("busy");
+  sendValue({type:"wake", text: after || "", lang, ts: Date.now()});
+  clearTimeout(busyTimer); busyTimer = setTimeout(() => { if (state === "busy") { state = "listening"; settle(); } }, 90000);
+}
+function goSleep(auto){
+  awake = false; stopSpeaking();
+  if (auto) { event("sleep", {auto: true}); settle(); return; }
+  stopRec(); setState("busy"); event("sleep", {auto: false});
+}
+setInterval(() => { if (awake && state === "listening" && Date.now() - lastActivity > IDLE_MS) goSleep(true); }, 1000);
 function heard(text){
   text = String(text).trim(); if (!text) return;
   const w = findWake(text);
+  if (!awake) { if (w) wakeUp(w.after); return; }          // asleep: only the wake word counts
+  const cmd = (w ? w.after : text).replace(/[.,!?]/g, "").trim();
+  if (SLEEP.test(cmd)) { goSleep(false); return; }
   if (w) { if (w.after) ask(w.after, "wake"); else { followUp = Date.now(); beep(); } return; }
   const words = text.split(/\s+/).filter(Boolean);
   const recent = Date.now() - followUp < 8000;        // right after "Hey Groot" or after Groot spoke
@@ -225,7 +252,7 @@ function heard(text){
 let lastReplyId = null, current = null, audio = null, pendingAudio = null;
 function ask(text, via){
   text = String(text || "").trim(); if (!text || state === "busy") return;
-  stopSpeaking(); stopRec(); setState("busy");
+  stopSpeaking(); stopRec(); setState("busy"); lastActivity = Date.now();
   sendValue({type:"say", text, via, lang, ts: Date.now()});
   clearTimeout(busyTimer); busyTimer = setTimeout(() => { if (state === "busy") { state = "listening"; settle(); } }, 90000);
 }
@@ -280,7 +307,7 @@ function doneSpeaking(r){
   if (current !== r || state === "busy") return;
   audio = null; analyser = null; pendingAudio = null;
   if (r.nav) { setState("busy"); event("nav", {page: r.nav}); return; }
-  followUp = Date.now();                       // a short answer right after Groot speaks still counts
+  followUp = lastActivity = Date.now();        // a short answer right after Groot speaks still counts
   setTimeout(() => { if (state === "speaking" || state === "tap") { state = "listening"; settle(); } }, 400);
 }
 let nextBlink = Date.now() + 2500, blinkUntil = 0;
@@ -290,7 +317,7 @@ let nextBlink = Date.now() + 2500, blinkUntil = 0;
   $("corescale").style.transform = `scale(${1 + level * 0.06})`;
   const now = Date.now();
   if (now > nextBlink) { blinkUntil = now + 130; nextBlink = now + 2800 + Math.random() * 4200; }
-  const open = state === "muted" ? 0.12 : now < blinkUntil ? 0.08 : state === "speaking" ? 1 - level * 0.35 : 1;
+  const open = state === "muted" || (state === "listening" && !awake) ? 0.15 : now < blinkUntil ? 0.08 : state === "speaking" ? 1 - level * 0.35 : 1;
   $("lids").style.transform = `scaleY(${open})`;
   level *= 0.9; requestAnimationFrame(animate);
 })();
@@ -299,17 +326,18 @@ function orbTap(){
   if (state === "tap" && pendingAudio) { const a = pendingAudio; pendingAudio = null; setState("speaking"); a.play().catch(() => browserVoice(current)); return; }
   if (state === "speaking") { stopSpeaking(); if (current) doneSpeaking(current); return; }
   if (state === "blocked") { blocked = false; state = "listening"; settle(); return; }
-  if (!listen) { listen = true; store.set("groot_listen", "1"); drawMic(); settle(); }
+  if (!listen) { listen = true; store.set("groot_listen", "1"); drawMic(); settle(); return; }
+  if (!awake && state === "listening") wakeUp("");           // clicking the sleeping orb wakes it too
 }
 $("core").addEventListener("click", orbTap);
 $("core").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); orbTap(); } });
 
 // ---------------- data from the app ----------------
-let briefAsked = false;
 window.addEventListener("message", ev => {
   const d = ev.data || {}; if (d.type !== "streamlit:render") return;
   const a = d.args || {};
   setToday(a.today);
+  if (state !== "busy" && awake !== !!a.awake) { awake = !!a.awake; if (state === "listening") setState("listening"); }
   const r = a.reply;
   if (r && r.id !== lastReplyId) {
     lastReplyId = r.id; clearTimeout(busyTimer);
@@ -321,11 +349,10 @@ window.addEventListener("message", ev => {
       else if (state === "busy") { state = "listening"; settle(); }
     }
   }
-  if (a.brief_needed && !briefAsked && state !== "busy") { briefAsked = true; stopRec(); setState("busy"); event("brief"); }
   if (state === "listening" && !recOn) settle();
   setHeight();
 });
-window.__hud = { findWake, heard, ask, state: () => state, recOn: () => recOn };   // for tests
+window.__hud = { findWake, heard, ask, state: () => state, recOn: () => recOn, awake: () => awake, setIdle: ms => { IDLE_MS = ms; } };   // for tests
 post("streamlit:componentReady", {apiVersion: 1});
 try { new ResizeObserver(setHeight).observe($("hud")); } catch(e) {}
 window.addEventListener("load", setHeight);

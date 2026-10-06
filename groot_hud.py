@@ -1,11 +1,13 @@
 """Groot on the Dashboard: an always-listening, Siri-style voice assistant.
 
-The panel (groot_hud/index.html) runs in the browser: the orb, continuous
-listening (no tap, no wake word needed), and playing Groot's voice. It sends
-small events back to Python:
+The panel (groot_hud/index.html) runs in the browser: the orb, listening, and
+playing Groot's voice. Groot is asleep after every sign-in and only reacts to
+"Hey Groot"; once woken it listens continuously (no wake word needed) until
+told to sleep or after 5 quiet minutes. It sends small events back to Python:
 
+    {"type": "wake",  "text": "<said after Hey Groot, may be empty>", "lang": "en-IN", "ts": ...}
     {"type": "say",   "text": "...", "via": "always|wake|type", "lang": "en-IN", "ts": ...}
-    {"type": "brief", "ts": ...}                       # app opened: greet with the day summary
+    {"type": "sleep", "auto": false, "ts": ...}        # "go to sleep", or idle (auto)
     {"type": "undo",  "reply": <id>, "i": <action>, "ts": ...}
     {"type": "nav",   "page": "...", "ts": ...}       # after Groot has finished speaking
 
@@ -30,7 +32,7 @@ HIDE_PROCESSING_CSS = """<style>
 [data-stale="true"]{opacity:1 !important;transition:none !important}
 </style>"""
 
-EVENT_TYPES = {"say", "brief", "undo", "nav"}
+EVENT_TYPES = {"say", "wake", "sleep", "undo", "nav"}
 MAX_TEXT = 500
 
 _UNDO = re.compile(
@@ -39,10 +41,10 @@ _UNDO = re.compile(
     r"(\s+please)?$")
 
 
-def show(*, today=0.0, reply=None, brief_needed=False, key="groot_hud"):
-    """Render the panel. `today` is the share of today's goals done (0-1).
-    Returns the latest event dict from the browser (or None)."""
-    return _hud(today=float(today or 0), reply=public_reply(reply), brief_needed=bool(brief_needed),
+def show(*, today=0.0, reply=None, awake=False, key="groot_hud"):
+    """Render the panel. `today` is the share of today's goals done (0-1); `awake`
+    says whether Groot has been woken this session. Returns the latest event (or None)."""
+    return _hud(today=float(today or 0), reply=public_reply(reply), awake=bool(awake),
                 key=key, default=None)
 
 
@@ -72,6 +74,10 @@ def new_event(value, last_ts):
         if not text:
             return None
         ev.update(text=text, via=str(value.get("via") or "type"), lang=str(value.get("lang") or "en-IN"))
+    elif ev["type"] == "wake":
+        ev.update(text=str(value.get("text") or "").strip()[:MAX_TEXT], lang=str(value.get("lang") or "en-IN"))
+    elif ev["type"] == "sleep":
+        ev["auto"] = bool(value.get("auto"))
     elif ev["type"] == "undo":
         try:
             ev.update(reply=value["reply"], i=int(value["i"]))

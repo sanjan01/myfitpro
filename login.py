@@ -383,7 +383,7 @@ if page != "🏠 Dashboard":
     st.divider()
 
 def render_groot():
-    """Groot on the Dashboard: always listening, answers out loud, shows nothing while it works."""
+    """Groot on the Dashboard: asleep until "Hey Groot", then listens, answers out loud, shows nothing while it works."""
     st.markdown(groot_hud.HIDE_PROCESSING_CSS, unsafe_allow_html=True)
     try:
         g_water = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
@@ -449,13 +449,15 @@ def render_groot():
 
     pending = st.session_state.pop("groot_pending", None)        # "Hey Groot …" said on another page
     if pending:
+        st.session_state.groot_awake = True
         say(pending, groot_wake.WAKE_LANGS.get(st.session_state.get("groot_wake_lang"), "en-IN"), via="wake")
         st.rerun()
 
     last = st.session_state.get("groot_reply")
     stats = groot_hud.hud_stats(facts, streak=get_streak(workouts), eta=eta, weights=weights)
+    # Groot is asleep after every sign-in until "Hey Groot" wakes it
     event = groot_hud.show(today=stats["today"], reply=last,
-                           brief_needed=not st.session_state.get("groot_greeted"), key="groot_hud")
+                           awake=st.session_state.get("groot_awake", False), key="groot_hud")
     if last:
         last["fresh"] = False                                   # each reply is spoken once
     cmd = groot_hud.new_event(event, st.session_state.get("groot_hud_ts"))
@@ -464,9 +466,22 @@ def render_groot():
     st.session_state.groot_hud_ts = cmd["ts"]
     if cmd["type"] == "say":
         say(cmd["text"], cmd["lang"], cmd["via"])
-    elif cmd["type"] == "brief":
+    elif cmd["type"] == "wake":
+        st.session_state.groot_awake = True
+        first_time = not st.session_state.get("groot_greeted")
         st.session_state.groot_greeted = True
-        reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta))
+        if cmd["text"]:
+            say(cmd["text"], cmd["lang"], via="wake")
+        elif first_time:                                        # first wake after sign-in: the day summary
+            reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta), lang=cmd["lang"])
+        else:
+            reply(None, "I'm up. Talk.", lang=cmd["lang"])
+    elif cmd["type"] == "sleep":
+        st.session_state.groot_awake = False
+        if cmd["auto"]:
+            st.session_state.groot_reply = groot_hud.silent_reply()
+        else:
+            reply(None, "Fine. Wake me when you're serious.")
     elif cmd["type"] == "undo" and last and cmd["reply"] == last["id"]:
         said, acts = groot_hud.undo_action(last, cmd["i"], undo)
         reply(None, said, acts)
