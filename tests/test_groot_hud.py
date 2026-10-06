@@ -251,6 +251,33 @@ class Panel(unittest.TestCase):
         self.say(pg, "ಎರಡು ಲೋಟ ನೀರು ಕುಡಿದೆ")
         self.assertEqual(self.sent(pg)[-1]["lang"], "kn-IN")
 
+    def test_wake_word_heard_in_english_then_chosen_language(self):
+        pg = self.page(awake=False)
+        pg.select_option("#lang", "kn-IN"); time.sleep(0.1)
+        self.assertEqual(pg.evaluate("__recs[__recs.length-1].lang"), "en-IN")   # asleep: English for "Hey Groot"
+        self.say(pg, "hey groot")
+        self.assertEqual(self.sent(pg)[-1]["lang"], "kn-IN")
+        self.render(pg, reply(21, user=None, actions=[], text="ಶುಭ ಮಧ್ಯಾಹ್ನ"), awake=True); time.sleep(0.9)
+        self.assertEqual(pg.evaluate("__recs[__recs.length-1].lang"), "kn-IN")   # awake: Kannada
+        self.assertTrue(pg.evaluate("__recs[__recs.length-1].on"))
+        self.say(pg, "ಹೋಗಿ ಮಲಗು ಅಲ್ಲ, ಎರಡು ಲೋಟ ನೀರು ಕುಡಿದೆ")
+        self.assertEqual(self.sent(pg)[-1]["type"], "say")
+
+    def test_switch_language_by_voice(self):
+        pg = self.page()
+        self.say(pg, "speak Kannada")
+        s = self.sent(pg)[-1]
+        self.assertEqual((s["type"], s["lang"]), ("say", "kn-IN"))
+        self.assertEqual(s["text"], "From now on talk to me in Kannada.")
+        self.assertEqual(pg.evaluate("window.__hud.lang()"), "kn-IN")
+        self.assertEqual(pg.input_value("#lang"), "kn-IN")
+        self.assertEqual(pg.evaluate("localStorage.getItem('groot_lang')"), "kn-IN")
+
+    def test_kannada_wake_word_spelling(self):
+        pg = self.page()
+        self.assertEqual(pg.evaluate("t => window.__hud.findWake(t).after", "ಹೇ ಗ್ರೂಟ್ ನೀರು"), "ನೀರು")
+        self.assertEqual(pg.evaluate("t => window.__hud.findWake(t).after", "హే గ్రూట్ నీళ్ళు"), "నీళ్ళు")
+
 
 class Helpers(unittest.TestCase):
     def test_new_event(self):
@@ -298,6 +325,31 @@ class Helpers(unittest.TestCase):
     def test_ignore_marker(self):
         self.assertTrue(groot.is_ignored("[ignore]")); self.assertTrue(groot.is_ignored(" [IGNORE]"))
         self.assertFalse(groot.is_ignored("[ignore]", [{"ok": True}])); self.assertFalse(groot.is_ignored("Done."))
+
+
+class Languages(unittest.TestCase):
+    def test_language_note(self):
+        self.assertEqual(groot.language_note("en-IN"), "")
+        self.assertIn("Kannada (ಕನ್ನಡ)", groot.language_note("kn-IN"))
+        self.assertIn("own script", groot.language_note("te-IN"))
+        self.assertEqual(groot.language_note("xx"), "")
+
+    def test_localize(self):
+        seen = {}
+        def post(payload, key):
+            seen["p"] = payload
+            return {"candidates": [{"content": {"parts": [{"text": "ಎದ್ದಿದ್ದೀನಿ. ಮಾತಾಡು."}]}}]}
+        self.assertEqual(groot.localize("I'm up. Talk.", "kn-IN", "k", post=post), "ಎದ್ದಿದ್ದೀನಿ. ಮಾತಾಡು.")
+        self.assertIn("Kannada", seen["p"]["systemInstruction"]["parts"][0]["text"])
+        self.assertEqual(groot.localize("I'm up.", "en-IN", "k", post=post), "I'm up.")
+        def broken(payload, key):
+            raise OSError("offline")
+        self.assertEqual(groot.localize("I'm up.", "hi-IN", "k", post=broken), "I'm up.")   # falls back to English
+
+    def test_undo_tool_declared(self):
+        names = [t["name"] for t in groot.TOOLS]
+        self.assertIn("undo_last", names)
+        self.assertIn("call undo_last", groot.SYSTEM_TEMPLATE)
 
 
 class Briefing(unittest.TestCase):

@@ -410,34 +410,46 @@ def render_groot():
         eta = None
     msgs = st.session_state.setdefault("groot_messages", [])
 
+    def undo(handle):
+        return groot.undo(conn, cursor, uid, handle)
+
     def execute(name, args):
+        if name == "undo_last":                        # "undo that" in any language, via Gemini
+            said, acts = groot_hud.undo_last(st.session_state.get("groot_reply"), undo)
+            return {"ok": bool(acts), "tool": name, "summary": f"Removed: {acts[0]['summary']}" if acts else said,
+                    "data": {"result": said}, "undo": None, "page": None}
         return groot.run_tool(name, args, conn=conn, cursor=cursor, uid=uid, today=today, facts=facts,
                                goals=goals, weights=weights, recs=recs,
                                forecast_fn=fcast.forecast, eta_fn=fcast.eta_to_target)
 
-    def reply(user, text, actions=(), nav=None, lang="en-IN"):
+    def reply(user, text, actions=(), nav=None, lang="en-IN", translate=False):
+        """translate=True for Groot's fixed English lines (greeting, 'I'm up', undo...):
+        they are put into the chosen language first."""
+        if translate and lang != "en-IN":
+            try:
+                text = groot.localize(text, lang, st.secrets["GEMINI_API_KEY"])
+            except Exception:
+                pass
         st.session_state.groot_reply = groot_hud.make_reply(user, text, actions, nav=nav, lang=lang,
                                                             synthesize=coachai.synthesize_groot)
-
-    def undo(handle):
-        return groot.undo(conn, cursor, uid, handle)
 
     def say(text, lang="en-IN", via="always"):
         prev = st.session_state.get("groot_reply")
         if groot_hud.is_voice_undo(text):
             said, acts = groot_hud.undo_last(prev, undo)
-            reply(text, said, acts, lang=lang)
+            reply(text, said, acts, lang=lang, translate=True)
             return
-        system = groot.system_instruction(uname, str(today), facts)
+        system = groot.system_instruction(uname, str(today), facts) + groot.language_note(lang)
         if via == "always":
             system += groot.ALWAYS_ON_NOTE
+        fixed = False
         try:
             said, acts = groot.respond(text, msgs, system, st.secrets["GEMINI_API_KEY"], execute)
         except groot.QuotaError as e:
-            said, acts = str(e), []
+            said, acts, fixed = str(e), [], True
         except Exception as e:
             print(f"[groot] {type(e).__name__}: {e}", file=sys.stderr)
-            said, acts = "My connection just dropped. Check the internet and hit me again.", []
+            said, acts, fixed = "My connection just dropped. Check the internet and hit me again.", [], True
         if groot.is_ignored(said, acts):
             st.session_state.groot_reply = groot_hud.silent_reply()
             return
@@ -445,7 +457,7 @@ def render_groot():
         msgs.append({"role": "assistant", "text": said, "actions": acts})
         del msgs[:-2 * groot.HISTORY_TURNS]
         nav = [a["page"] for a in acts if a.get("ok") and a.get("page") in nav_options]
-        reply(text, said, acts, nav=nav[-1] if nav else None, lang=lang)
+        reply(text, said, acts, nav=nav[-1] if nav else None, lang=lang, translate=fixed)
 
     pending = st.session_state.pop("groot_pending", None)        # "Hey Groot …" said on another page
     if pending:
@@ -464,6 +476,8 @@ def render_groot():
     if not cmd:
         return
     st.session_state.groot_hud_ts = cmd["ts"]
+    lang = cmd.get("lang") or st.session_state.get("groot_lang", "en-IN")
+    st.session_state.groot_lang = lang
     if cmd["type"] == "say":
         say(cmd["text"], cmd["lang"], cmd["via"])
     elif cmd["type"] == "wake":
@@ -473,18 +487,19 @@ def render_groot():
         if cmd["text"]:
             say(cmd["text"], cmd["lang"], via="wake")
         elif first_time:                                        # first wake after sign-in: the day summary
-            reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta), lang=cmd["lang"])
+            reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta), lang=lang,
+                  translate=True)
         else:
-            reply(None, "I'm up. Talk.", lang=cmd["lang"])
+            reply(None, "I'm up. Talk.", lang=lang, translate=True)
     elif cmd["type"] == "sleep":
         st.session_state.groot_awake = False
         if cmd["auto"]:
             st.session_state.groot_reply = groot_hud.silent_reply()
         else:
-            reply(None, "Fine. Wake me when you're serious.")
+            reply(None, "Fine. Wake me when you're serious.", lang=lang, translate=True)
     elif cmd["type"] == "undo" and last and cmd["reply"] == last["id"]:
         said, acts = groot_hud.undo_action(last, cmd["i"], undo)
-        reply(None, said, acts)
+        reply(None, said, acts, lang=lang, translate=True)
     elif cmd["type"] == "nav" and cmd["page"] in nav_options:
         st.session_state.nav_redirect = cmd["page"]
     st.rerun()

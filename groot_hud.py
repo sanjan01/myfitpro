@@ -77,7 +77,7 @@ def new_event(value, last_ts):
     elif ev["type"] == "wake":
         ev.update(text=str(value.get("text") or "").strip()[:MAX_TEXT], lang=str(value.get("lang") or "en-IN"))
     elif ev["type"] == "sleep":
-        ev["auto"] = bool(value.get("auto"))
+        ev.update(auto=bool(value.get("auto")), lang=str(value.get("lang") or "en-IN"))
     elif ev["type"] == "undo":
         try:
             ev.update(reply=value["reply"], i=int(value["i"]))

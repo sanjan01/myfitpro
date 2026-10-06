@@ -126,6 +126,9 @@ TOOLS = [
          "weeks": {"type": "INTEGER", "description": "How far ahead, 1-12 weeks. Default 8."}}}},
     {"name": "get_recommendations",
      "description": "Today's personalised recommendations (what to train, protein, sleep, water...)."},
+    {"name": "undo_last",
+     "description": "Take back the most recent thing Groot logged, when the user says so in any language "
+                    "(undo, cancel that, remove it, that was wrong, ಅದನ್ನು ತೆಗೆದುಹಾಕು, हटाओ, நீக்கு, తీసివేయి ...)."},
     {"name": "open_page",
      "description": "Open a page of the app for the user.",
      "parameters": {"type": "OBJECT", "properties": {
@@ -516,6 +519,40 @@ def daily_briefing(name, facts, top_rec=None, eta=None, now=None):
     return " ".join(lines)
 
 
+# Languages Groot speaks. The language the user picks in the panel decides the reply language,
+# because a speech recogniser running in Kannada (say) may still hand over English letters.
+LANG_NAMES = {"en-IN": "English", "kn-IN": "Kannada (ಕನ್ನಡ)", "hi-IN": "Hindi (हिन्दी)",
+              "ta-IN": "Tamil (தமிழ்)", "te-IN": "Telugu (తెలుగు)"}
+
+
+def language_note(lang):
+    """Extra system-prompt line for a non-English choice ('' for English)."""
+    if lang not in LANG_NAMES or lang == "en-IN":
+        return ""
+    name = LANG_NAMES[lang]
+    return (f"\n\nThe user has chosen {name}. Always reply in {name}, written in its own script, even if "
+            f"their words reached you in English letters or mixed with English. Keep numbers as digits.")
+
+
+def localize(text, lang, api_key, post=None):
+    """Translate one of Groot's fixed lines (greeting, 'I'm up', undo...) into the chosen
+    language, keeping the attitude. Returns the original text if anything goes wrong."""
+    if not text or lang not in LANG_NAMES or lang == "en-IN":
+        return text
+    post = post or _http_post
+    payload = {"systemInstruction": {"parts": [{"text":
+                   f"Translate into natural spoken {LANG_NAMES[lang]} in its own script. Keep the confident, "
+                   f"blunt gym-coach tone, keep names and numbers. Reply with the translation only."}]},
+               "contents": [{"role": "user", "parts": [{"text": text}]}]}
+    try:
+        res = post(payload, api_key)
+        parts = ((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        out = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+        return out or text
+    except Exception:
+        return text
+
+
 # When the microphone is always on, Groot hears everything said in the room.
 IGNORE = "[ignore]"
 ALWAYS_ON_NOTE = """
@@ -540,6 +577,7 @@ open pages. Rules:
 - When the user reports something they did, ate, drank, weighed or slept, call the matching log tool
   right away (one call per item). Do not ask for confirmation; the user can say "undo that".
 - If a required number is missing (for example how long a workout was), ask one short question.
+- If the user wants to take back what was just logged, call undo_last.
 - For questions about their progress, call get_status / get_weight_forecast / get_recommendations and
   answer ONLY from what the tools return. Never invent numbers.
 - Never claim something was saved unless the tool result says saved=true. If a tool returns an error,

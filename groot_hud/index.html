@@ -158,15 +158,23 @@ let awake = false, lastActivity = Date.now();
 let IDLE_MS = 5 * 60 * 1000;                     // dozes off again after 5 quiet minutes
 const SLEEP = /^(please\s+)?(go\s+to\s+sleep|sleep|go\s+offline|good\s*night|bye|goodbye|that'?s\s+all|stop\s+listening|shut\s+down)(\s+(groot|now|please))*$/i;
 $("lang").value = lang;
-$("lang").addEventListener("change", () => { lang = $("lang").value; store.set("groot_lang", lang); stopRec(); rec = null; settle(); });
+function setLang(l){ lang = l; $("lang").value = l; store.set("groot_lang", l); stopRec(); rec = null; }
+$("lang").addEventListener("change", () => { setLang($("lang").value); settle(); });
+// While asleep the microphone listens in English, where "Hey Groot" is recognised best;
+// once awake it listens in the language picked in the panel.
+function recLang(){ return awake ? lang : "en-IN"; }
+const LANG_WORDS = {english: "en-IN", kannada: "kn-IN", "ಕನ್ನಡ": "kn-IN", hindi: "hi-IN", "हिन्दी": "hi-IN", "हिंदी": "hi-IN",
+                    tamil: "ta-IN", "தமிழ்": "ta-IN", telugu: "te-IN", "తెలుగు": "te-IN"};
+const LANG_SWITCH = /^(?:(?:speak|talk|reply|switch|change|answer)(?:\s+(?:to|in))?\s+(?:me\s+)?(?:in\s+)?)?(english|kannada|hindi|tamil|telugu|ಕನ್ನಡ|हिन्दी|हिंदी|தமிழ்|తెలుగు)(?:\s+(?:please|now|mode|language))*$/i;
 function drawMic(){ $("mic").setAttribute("aria-pressed", listen && awake ? "true" : "false");
   $("mic").querySelector("span").textContent = !listen ? "Mic off" : awake ? "Listening" : "Asleep"; }
 drawMic();
 $("mic").addEventListener("click", () => { listen = !listen; store.set("groot_listen", listen ? "1" : "0"); drawMic(); blocked = false; ctx(); settle(); });
 
 // ---------------- "Hey Groot" is optional: it is stripped if said ----------------
-const NAMES = ["groot","gruut","grut","grute","grout","groote","grooot",
-               "ಗ್ರೂಟ್","ಗ್ರೂಟ","ಗ್ರುಟ್","ग्रूट","ग्रुट","ग्रूट्","க்ரூட்","குரூட்","గ్రూట్","గ్రుట్"];
+const NAMES = ["groot","gruut","grut","grute","grout","groote","grooot","groot's","gruit",
+               "ಗ್ರೂಟ್","ಗ್ರೂಟ","ಗ್ರುಟ್","ಗ್ರೌಟ್","ಗ್ರೂಡ್","ग्रूट","ग्रुट","ग्रूट्","ग्रोट","ग्रूड",
+               "க்ரூட்","குரூட்","க்ருட்","குருட்","గ్రూట్","గ్రుట్","గ్రూట","గ్రూడ్"];
 const NEEDS_PREFIX = ["root","route","group","brute","fruit"];
 const PREFIX = /(^|\s)(hey|hi|hay|ok|okay|hello|ಹೇ|ಹಾಯ್|हे|हाय|ஹே|ஹாய்|హే|హాయ్)\s*$/i;
 function findWake(text){
@@ -197,7 +205,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, recOn = false, blocked = false, lastStart = 0, level = 0, followUp = 0;
 function wantRec(){ return !!SR && listen && !blocked && state === "listening"; }
 function makeRec(){
-  rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec = new SR(); rec.lang = recLang(); rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onstart = () => { recOn = true; };
   rec.onresult = e => {
     if (state !== "listening") return;
@@ -215,7 +223,8 @@ function makeRec(){
   };
   rec.onend = () => { recOn = false; if (wantRec()) setTimeout(startRec, Date.now() - lastStart < 1000 ? 1500 : 150); };
 }
-function startRec(){ if (!wantRec() || recOn) return; if (!rec) makeRec(); lastStart = Date.now();
+function startRec(){ if (!wantRec() || recOn) return; if (rec && rec.lang !== recLang()) rec = null;
+  if (!rec) makeRec(); lastStart = Date.now();
   try { rec.start(); recOn = true; } catch(err) {} }
 function stopRec(){ try { rec && rec.abort(); } catch(e){} recOn = false; }
 function settle(){
@@ -232,8 +241,9 @@ function wakeUp(after){
 }
 function goSleep(auto){
   awake = false; stopSpeaking();
-  if (auto) { event("sleep", {auto: true}); settle(); return; }
-  stopRec(); setState("busy"); event("sleep", {auto: false});
+  stopRec();                                             // back to listening in English for the wake word
+  if (auto) { event("sleep", {auto: true, lang}); settle(); return; }
+  setState("busy"); event("sleep", {auto: false, lang});
 }
 setInterval(() => { if (awake && state === "listening" && Date.now() - lastActivity > IDLE_MS) goSleep(true); }, 1000);
 function heard(text){
@@ -242,6 +252,11 @@ function heard(text){
   if (!awake) { if (w) wakeUp(w.after); return; }          // asleep: only the wake word counts
   const cmd = (w ? w.after : text).replace(/[.,!?]/g, "").trim();
   if (SLEEP.test(cmd)) { goSleep(false); return; }
+  const ls = cmd.match(LANG_SWITCH);
+  if (ls) {                                             // "speak Kannada", "ಕನ್ನಡ", "switch to Hindi"
+    const l = LANG_WORDS[ls[1].toLowerCase()] || LANG_WORDS[ls[1]];
+    if (l) { setLang(l); ask("From now on talk to me in " + ls[1] + ".", "wake"); return; }
+  }
   if (w) { if (w.after) ask(w.after, "wake"); else { followUp = Date.now(); beep(); } return; }
   const words = text.split(/\s+/).filter(Boolean);
   const recent = Date.now() - followUp < 8000;        // right after "Hey Groot" or after Groot spoke
@@ -337,7 +352,11 @@ window.addEventListener("message", ev => {
   const d = ev.data || {}; if (d.type !== "streamlit:render") return;
   const a = d.args || {};
   setToday(a.today);
-  if (state !== "busy" && awake !== !!a.awake) { awake = !!a.awake; if (state === "listening") setState("listening"); }
+  if (state !== "busy" && awake !== !!a.awake) {
+    const before = recLang(); awake = !!a.awake;
+    if (recLang() !== before) { stopRec(); rec = null; }
+    if (state === "listening") settle();
+  }
   const r = a.reply;
   if (r && r.id !== lastReplyId) {
     lastReplyId = r.id; clearTimeout(busyTimer);
@@ -352,7 +371,7 @@ window.addEventListener("message", ev => {
   if (state === "listening" && !recOn) settle();
   setHeight();
 });
-window.__hud = { findWake, heard, ask, state: () => state, recOn: () => recOn, awake: () => awake, setIdle: ms => { IDLE_MS = ms; } };   // for tests
+window.__hud = { findWake, heard, ask, state: () => state, recOn: () => recOn, awake: () => awake, lang: () => lang, setIdle: ms => { IDLE_MS = ms; } };   // for tests
 post("streamlit:componentReady", {apiVersion: 1});
 try { new ResizeObserver(setHeight).observe($("hud")); } catch(e) {}
 window.addEventListener("load", setHeight);
