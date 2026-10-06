@@ -65,7 +65,7 @@ The model beats the baseline and its uncertainty range is well calibrated.
 
 ## 4. Test suite
 
-### In this repository (`tests/`, 159 tests, run anywhere)
+### In this repository (`tests/`, 183 tests, run anywhere)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -78,9 +78,10 @@ The model beats the baseline and its uncertainty range is well calibrated.
 | `test_groot.py` | 30 | Groot: argument validation and units, write cap, tool-calling loop (mocked Gemini), undo safety, briefing |
 | `test_speech.py` | 6 | Read aloud audio: voice per language (en/kn/hi/ta/te), engine fallback, length cap |
 | `test_read_aloud.py` | 8 | Browser read-aloud quirks in Edge/Chrome (skip without Playwright) |
+| `test_groot_hud.py` | 24 | Groot on the Dashboard: always listening, nothing shown while it works, background talk ignored, never hears its own voice, greeting, undo, opens pages after speaking, deep-voice fallback, day-summary briefing (15 browser tests skip without Playwright) |
 | `test_groot_wake.py` | 11 | “Hey Groot” wake word: mis-heard variants, ignoring everyday words, wake-then-command, ignoring Groot's own voice, restart, blocked microphone (9 browser tests skip without Playwright) |
 
-### Integration tests run during development (101 more)
+### Integration tests run during development (141 more)
 
 These need a local PostgreSQL 16, ffmpeg and a headless browser, so they were
 run in the development environment rather than shipped in `tests/`:
@@ -93,16 +94,18 @@ run in the development environment rather than shipped in `tests/`:
   `AppTest` — AI Coach, Form Check, Progress Prediction, ✨ For You,
   Dashboard summary and 🧪 Evaluation (40 tests), plus the live camera / phone
   upload widget (10 tests).
-- Groot on the real `login.py` and PostgreSQL: logging writes real rows, Undo deletes exactly those rows,
-  implausible values are refused, forecasts use real data, navigation works (7 tests).
-- Read aloud on the real Groot and AI Coach pages, including a Kannada reply (4 tests).
-- Hands-free “Hey Groot” on the real `login.py` and PostgreSQL: a command heard on the Dashboard opens
-  Groot, writes the real row and is spoken back; the same command is never run twice; typed messages
-  stay silent (7 tests), plus one end-to-end run in real Chromium with a live Streamlit server.
+- Groot's Dashboard panel on the real `login.py` and PostgreSQL: the greeting lists what is done and
+  what is left; a spoken sentence writes the real row and “undo that” deletes exactly that row;
+  background talk is ignored without a trace; pages open only after Groot has spoken; “Hey Groot” on
+  another page is answered from the Dashboard; failures are spoken plainly (12 tests).
+- End to end in real Chromium with a live Streamlit server: while Groot works, no element fades, no
+  spinner and no “Running…” appear; the reply is shown and spoken (2 runs).
+- Read aloud on the real AI Coach page, including a Kannada reply (2 tests).
+- Every one of the 43 pages renders without an error (43 tests).
 - Phone media handling: rotated iPhone videos, large-video shrinking with
   libx264, 30-second cap, EXIF-rotated photos, corrupt files (12 tests).
 
-**Total: 260 tests, all passing.**
+**Total: 324 tests, all passing.**
 
 ## 5. Bugs found by testing
 

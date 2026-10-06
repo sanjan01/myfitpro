@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --void:#03080c; --panel:#081419; --line:#173540; --line-hi:#2a5868;
+  --arc:#36e0ff; --sap:#5dfc9b; --warn:#ff6b5a; --text:#d8f3ff; --muted:#6d8b98;
+  --glow:var(--arc);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--text);font:400 15px/1.45 "Chakra Petch","Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+#hud{position:relative;display:grid;grid-template-columns:132px 1fr;gap:14px;align-items:center;
+  background:radial-gradient(circle at 66px 45%,#0c2630 0%,var(--void) 70%);border:1px solid var(--line);border-radius:16px;padding:12px 14px;overflow:hidden}
+#hud[data-state="speaking"]{--glow:var(--sap)}
+#hud[data-state="muted"]{--glow:#4b5d66}
+#hud[data-state="blocked"]{--glow:var(--warn)}
+
+/* orb */
+#orbwrap{position:relative;width:132px;text-align:center}
+#today-lbl{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+#orb{width:132px;height:132px;display:block;overflow:visible}
+.ticks line{stroke:var(--line-hi);stroke-width:1.4}
+.ticks line.major{stroke:var(--glow);opacity:.8}
+.spin{transform-origin:200px 200px;animation:spin 60s linear infinite}
+.spin.rev{animation-duration:34s;animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ring-dash{fill:none;stroke:var(--glow);stroke-width:3;stroke-dasharray:3 10;opacity:.5}
+.ring-arcs{fill:none;stroke:var(--glow);stroke-width:10;stroke-dasharray:60 22 10 22;opacity:.75;transition:stroke .4s}
+.today-bg{fill:none;stroke:var(--line);stroke-width:6}
+.today-fg{fill:none;stroke:var(--sap);stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset 1s ease}
+#core{cursor:pointer}
+#core:focus{outline:none}
+#core:focus-visible .core-ring{stroke:var(--text);stroke-width:3}
+.core-ring{fill:none;stroke:var(--glow);stroke-width:2.5;transition:stroke .4s}
+.sprout{fill:none;stroke:var(--glow);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;transition:stroke .4s}
+#corescale{transform-origin:200px 200px;transition:transform .08s linear}
+
+/* words */
+.words{min-width:0;align-self:stretch;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;gap:10px}
+.name{font-weight:600;font-size:17px;letter-spacing:.06em;margin-right:auto}
+#mic{display:flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px 2px 8px;cursor:pointer;font-size:12px;color:var(--muted)}
+#mic i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#mic[aria-pressed="true"]{color:var(--text)}
+#mic[aria-pressed="true"] i{background:var(--sap);box-shadow:0 0 6px var(--sap)}
+select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 4px;font-size:12.5px;color:var(--muted);margin-left:6px;width:68px;flex:none}
+#you{color:var(--muted);font-size:13.5px;min-height:20px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#say{font-size:16px;line-height:1.4;margin-top:2px;flex:1;max-height:92px;overflow-y:auto}
+#note{color:var(--warn);font-size:13px}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.act{display:inline-flex;align-items:center;gap:8px;border:1px solid #1f5a3d;background:rgba(93,252,155,.07);color:var(--sap);border-radius:9px;padding:3px 4px 3px 10px;font-size:13px}
+.act.bad{border-color:#5a2a24;background:rgba(255,107,90,.07);color:var(--warn);padding-right:10px}
+.act.undone{opacity:.55;text-decoration:line-through;padding-right:10px}
+.act button{background:none;border:1px solid currentColor;border-radius:6px;padding:0 8px;cursor:pointer;font-size:12px}
+form{display:flex;margin-top:8px}
+input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;color:var(--text);font-size:13.5px}
+input::placeholder{color:var(--muted)}
+input:focus{outline:none;border-color:var(--arc)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--arc);outline-offset:2px}
+@media (max-width:420px){ #hud{grid-template-columns:100px 1fr;gap:10px} #orbwrap,#orb{width:100px} #orb{height:100px} }
+@media (prefers-reduced-motion:reduce){ .spin{animation:none} .today-fg{transition:none} }
+</style></head>
+<body>
+<div id="hud" data-state="listening">
+  <div id="orbwrap">
+    <svg id="orb" viewBox="0 0 400 400" aria-hidden="false">
+      <defs>
+        <radialGradient id="cg" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="var(--glow)" stop-opacity=".6"/>
+          <stop offset="55%" stop-color="var(--glow)" stop-opacity=".14"/>
+          <stop offset="100%" stop-color="var(--glow)" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <g class="ticks spin" id="ticks"></g>
+      <circle class="ring-dash spin rev" cx="200" cy="200" r="160"/>
+      <circle class="ring-arcs spin" cx="200" cy="200" r="140"/>
+      <circle class="today-bg" cx="200" cy="200" r="118"/>
+      <circle class="today-fg" id="today" cx="200" cy="200" r="118" transform="rotate(-90 200 200)"/>
+      <g id="core" tabindex="0" role="button" aria-label="Groot">
+        <g id="corescale">
+          <circle cx="200" cy="200" r="100" fill="url(#cg)"/>
+          <circle class="core-ring" cx="200" cy="200" r="78"/>
+          <path class="sprout" d="M200 242 V200 M200 212 C186 212 174 203 172 186 C189 186 199 196 200 210 M200 203 C201 184 214 172 231 172 C230 190 217 201 200 203"/>
+        </g>
+      </g>
+    </svg>
+    <span id="today-lbl"></span>
+  </div>
+  <div class="words">
+    <div class="head">
+      <div class="name">GROOT</div>
+      <button id="mic" aria-pressed="true" title="Groot listens all the time while the Dashboard is open"><i></i><span>Listening</span></button>
+    </div>
+    <div id="you"></div>
+    <div id="say" aria-live="polite"></div>
+    <div id="note"></div>
+    <div class="acts" id="acts"></div>
+    <form id="f" autocomplete="off"><input id="q" placeholder="Talk, or type to Groot…" aria-label="Message Groot">
+      <select id="lang" aria-label="Language Groot listens in">
+        <option value="en-IN">EN</option><option value="kn-IN">ಕನ್ನಡ</option><option value="hi-IN">हिन्दी</option>
+        <option value="ta-IN">தமிழ்</option><option value="te-IN">తెలుగు</option>
+      </select></form>
+  </div>
+</div>
+<script>
+// ---------------- Streamlit component protocol (v1, no build step) ----------------
+function post(type, extra){ window.parent.postMessage(Object.assign({isStreamlitMessage:true, type}, extra||{}), "*"); }
+function sendValue(v){ post("streamlit:setComponentValue", {value:v, dataType:"json"}); }
+let lastH = -1;
+function setHeight(){ const h = Math.ceil(document.getElementById("hud").getBoundingClientRect().height) + 2;
+  if (h > 20 && h !== lastH){ lastH = h; post("streamlit:setFrameHeight", {height:h}); } }
+const $ = id => document.getElementById(id);
+const store = { get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : v; } catch(e){ return d; } },
+                set(k, v){ try { localStorage.setItem(k, v); } catch(e){} },
+                sget(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
+                sset(k, v){ try { sessionStorage.setItem(k, v); } catch(e){} } };
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+(function ticks(){ const g = $("ticks"), NS = "http://www.w3.org/2000/svg";
+  for (let i = 0; i < 72; i++){ const a = i * 5 * Math.PI / 180, major = i % 6 === 0, r1 = 194, r2 = major ? 178 : 186;
+    const l = document.createElementNS(NS, "line"); l.setAttribute("x1", 200 + r1*Math.sin(a)); l.setAttribute("y1", 200 - r1*Math.cos(a));
+    l.setAttribute("x2", 200 + r2*Math.sin(a)); l.setAttribute("y2", 200 - r2*Math.cos(a)); if (major) l.setAttribute("class", "major"); g.appendChild(l); } })();
+function setToday(f){ f = Math.max(0, Math.min(1, f || 0)); const c = 2*Math.PI*118, t = $("today");
+  t.setAttribute("stroke-dasharray", c); t.setAttribute("stroke-dashoffset", c*(1-f));
+  $("today-lbl").textContent = `${Math.round(f*100)}% of today's goals`; }
+
+// ---------------- settings ----------------
+let lang = store.get("groot_lang", "en-IN"), listen = store.get("groot_listen", "1") === "1";
+$("lang").value = lang;
+$("lang").addEventListener("change", () => { lang = $("lang").value; store.set("groot_lang", lang); stopRec(); rec = null; settle(); });
+function drawMic(){ $("mic").setAttribute("aria-pressed", listen ? "true" : "false"); $("mic").querySelector("span").textContent = listen ? "Listening" : "Mic off"; }
+drawMic();
+$("mic").addEventListener("click", () => { listen = !listen; store.set("groot_listen", listen ? "1" : "0"); drawMic(); blocked = false; ctx(); settle(); });
+
+// ---------------- "Hey Groot" is optional: it is stripped if said ----------------
+const NAMES = ["groot","gruut","grut","grute","grout","groote","grooot",
+               "ಗ್ರೂಟ್","ಗ್ರೂಟ","ಗ್ರುಟ್","ग्रूट","ग्रुट","ग्रूट्","க்ரூட்","குரூட்","గ్రూట్","గ్రుట్"];
+const NEEDS_PREFIX = ["root","route","group","brute","fruit"];
+const PREFIX = /(^|\s)(hey|hi|hay|ok|okay|hello|ಹೇ|ಹಾಯ್|हे|हाय|ஹே|ஹாய்|హే|హాయ్)\s*$/i;
+function findWake(text){
+  const keep = " " + String(text).replace(/[.,!?।:;"“”']/g," ").replace(/\s+/g," ").trim() + " ";
+  const t = keep.toLowerCase(), orig = t.length === keep.length ? keep : t;
+  let best = null;
+  for (const n of NAMES.concat(NEEDS_PREFIX)) {
+    let i = t.indexOf(" " + n + " ");
+    while (i !== -1) {
+      if (!NEEDS_PREFIX.includes(n) || PREFIX.test(t.slice(0, i + 1).trimEnd())) {
+        if (best === null || i < best.i) best = {i, after: orig.slice(i + n.length + 2).trim()}; break; }
+      i = t.indexOf(" " + n + " ", i + 1);
+    }
+  }
+  return best;
+}
+
+// ---------------- state ----------------
+// listening | busy (Groot working — looks exactly like listening) | speaking | muted | blocked | nosupport | tap
+let state = "listening", busyTimer = null;
+function setState(s, note){ state = s; $("hud").dataset.state = s === "busy" ? "listening" : s; $("note").textContent = note || ""; setHeight(); }
+
+// ---------------- continuous speech recognition ----------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recOn = false, blocked = false, lastStart = 0, level = 0, followUp = 0;
+function wantRec(){ return !!SR && listen && !blocked && state === "listening"; }
+function makeRec(){
+  rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onstart = () => { recOn = true; };
+  rec.onresult = e => {
+    if (state !== "listening") return;
+    for (let k = e.resultIndex; k < e.results.length; k++) {
+      const r = e.results[k]; level = Math.min(1, level + 0.3);
+      if (r.isFinal) heard(r[0].transcript);
+    }
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+      blocked = true; stopRec();
+      setState("blocked", e.error === "audio-capture" ? "No microphone found. You can type instead."
+        : "Microphone is blocked. Allow it from the lock icon in the address bar, then click the orb.");
+    }
+  };
+  rec.onend = () => { recOn = false; if (wantRec()) setTimeout(startRec, Date.now() - lastStart < 1000 ? 1500 : 150); };
+}
+function startRec(){ if (!wantRec() || recOn) return; if (!rec) makeRec(); lastStart = Date.now();
+  try { rec.start(); recOn = true; } catch(err) {} }
+function stopRec(){ try { rec && rec.abort(); } catch(e){} recOn = false; }
+function settle(){
+  if (state === "busy" || state === "speaking") return;
+  if (!SR) { setState("nosupport", listen ? "Voice needs Chrome or Edge. You can type instead." : ""); return; }
+  if (blocked) return;
+  if (!listen) { stopRec(); setState("muted"); return; }
+  setState("listening"); startRec();
+}
+function heard(text){
+  text = String(text).trim(); if (!text) return;
+  const w = findWake(text);
+  if (w) { if (w.after) ask(w.after, "wake"); else { followUp = Date.now(); beep(); } return; }
+  const words = text.split(/\s+/).filter(Boolean);
+  const recent = Date.now() - followUp < 8000;        // right after "Hey Groot" or after Groot spoke
+  if (words.length >= 2 || recent || /^(undo|cancel|stop)$/i.test(text)) ask(text, recent ? "wake" : "always");
+}
+
+// ---------------- talking to the app (nothing is shown while Groot works) ----------------
+let lastReplyId = null, current = null, audio = null, pendingAudio = null;
+function ask(text, via){
+  text = String(text || "").trim(); if (!text || state === "busy") return;
+  stopSpeaking(); stopRec(); setState("busy");
+  sendValue({type:"say", text, via, lang, ts: Date.now()});
+  clearTimeout(busyTimer); busyTimer = setTimeout(() => { if (state === "busy") { state = "listening"; settle(); } }, 90000);
+}
+function event(type, extra){ sendValue(Object.assign({type, ts: Date.now()}, extra || {})); }
+function showReply(r){
+  $("you").textContent = r.user ? "“" + r.user + "”" : "";
+  $("say").textContent = r.text || "";
+  $("acts").innerHTML = (r.actions || []).map((a, i) => a.ok
+    ? `<span class="act${a.undone ? " undone" : ""}">✓ ${esc(a.summary)}${a.undoable && !a.undone ? ` <button data-i="${i}">Undo</button>` : ""}</span>`
+    : `<span class="act bad">⚠ ${esc(a.summary)}</span>`).join("");
+  setHeight();
+}
+$("acts").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (!b || !current) return;
+  b.disabled = true; stopSpeaking(); stopRec(); setState("busy"); event("undo", {reply: current.id, i: Number(b.dataset.i)}); });
+$("f").addEventListener("submit", e => { e.preventDefault(); const v = $("q").value; $("q").value = ""; ctx(); ask(v, "type"); });
+
+// ---------------- Groot's voice ----------------
+let actx = null, analyser = null, buf = null;
+function ctx(){ try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch(e) { actx = null; } return actx; }
+function beep(){ const c = ctx(); if (!c || c.state !== "running") return; try { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 520; g.gain.value = 0.05;
+  o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.09); } catch(e){} }
+function speak(r){
+  current = r; stopRec();
+  if (r.audio) {
+    audio = new Audio("data:audio/mpeg;base64," + r.audio);
+    if (r.deepen) { audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false; audio.playbackRate = 0.86; }
+    // only route through the analyser when audio may already run — a suspended context would mute the reply
+    try { const c = ctx(); if (c && c.state === "running") { const src = c.createMediaElementSource(audio); analyser = c.createAnalyser(); analyser.fftSize = 256;
+      buf = new Uint8Array(analyser.frequencyBinCount); src.connect(analyser); analyser.connect(c.destination); } } catch(e) { analyser = null; }
+    const a = audio; a.onended = () => doneSpeaking(r); a.onerror = () => browserVoice(r);
+    setState("speaking");
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { pendingAudio = a; setState("tap", "Click the orb to hear Groot."); });
+  } else browserVoice(r);
+}
+function maleVoice(){ try { const vs = speechSynthesis.getVoices(), base = lang.slice(0, 2);
+  return vs.find(v => v.lang.startsWith(base) && /male|prabhat|madhur|hemant|ravi|kumar|gagan|valluvar|mohan|david|guy|mark/i.test(v.name) && !/female/i.test(v.name))
+      || vs.find(v => v.lang.startsWith(base)) || null; } catch(e) { return null; } }
+function browserVoice(r){
+  audio = null; analyser = null;
+  if (!("speechSynthesis" in window) || !r.text) { setTimeout(() => doneSpeaking(r), 600); return; }
+  try {
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(r.text);
+    u.lang = r.lang || lang; const v = maleVoice(); if (v) u.voice = v; u.pitch = 0.45; u.rate = 0.92;
+    let finished = false; const fin = () => { if (!finished) { finished = true; doneSpeaking(r); } };
+    u.onend = fin; u.onerror = fin; setState("speaking"); speechSynthesis.speak(u);
+    setTimeout(fin, 4000 + r.text.length * 90);
+  } catch(e) { doneSpeaking(r); }
+}
+function stopSpeaking(){ if (audio) { try { audio.pause(); } catch(e){} audio = null; } try { speechSynthesis.cancel(); } catch(e){} analyser = null; }
+function doneSpeaking(r){
+  if (current !== r || state === "busy") return;
+  audio = null; analyser = null; pendingAudio = null;
+  if (r.nav) { setState("busy"); event("nav", {page: r.nav}); return; }
+  followUp = Date.now();                       // a short answer right after Groot speaks still counts
+  setTimeout(() => { if (state === "speaking" || state === "tap") { state = "listening"; settle(); } }, 400);
+}
+(function animate(){
+  if (analyser && buf) { analyser.getByteFrequencyData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i]; level = Math.max(level, Math.min(1, s / buf.length / 90)); }
+  if (state === "speaking" && !analyser) level = Math.max(level, 0.35 + 0.25 * Math.sin(Date.now() / 130));
+  $("corescale").style.transform = `scale(${1 + level * 0.14})`;
+  level *= 0.9; requestAnimationFrame(animate);
+})();
+function orbTap(){
+  ctx();
+  if (state === "tap" && pendingAudio) { const a = pendingAudio; pendingAudio = null; setState("speaking"); a.play().catch(() => browserVoice(current)); return; }
+  if (state === "speaking") { stopSpeaking(); if (current) doneSpeaking(current); return; }
+  if (state === "blocked") { blocked = false; state = "listening"; settle(); return; }
+  if (!listen) { listen = true; store.set("groot_listen", "1"); drawMic(); settle(); }
+}
+$("core").addEventListener("click", orbTap);
+$("core").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); orbTap(); } });
+
+// ---------------- data from the app ----------------
+let briefAsked = false;
+window.addEventListener("message", ev => {
+  const d = ev.data || {}; if (d.type !== "streamlit:render") return;
+  const a = d.args || {};
+  setToday(a.today);
+  const r = a.reply;
+  if (r && r.id !== lastReplyId) {
+    lastReplyId = r.id; clearTimeout(busyTimer);
+    const playedKey = "groot_played_" + r.id, isNew = r.fresh && !store.sget(playedKey);
+    if (r.silent) { if (state === "busy") { state = "listening"; settle(); } }
+    else {
+      current = r; showReply(r);
+      if (isNew) { store.sset(playedKey, "1"); speak(r); }
+      else if (state === "busy") { state = "listening"; settle(); }
+    }
+  }
+  if (a.brief_needed && !briefAsked && state !== "busy") { briefAsked = true; stopRec(); setState("busy"); event("brief"); }
+  if (state === "listening" && !recOn) settle();
+  setHeight();
+});
+window.__hud = { findWake, heard, ask, state: () => state, recOn: () => recOn };   // for tests
+post("streamlit:componentReady", {apiVersion: 1});
+try { new ResizeObserver(setHeight).observe($("hud")); } catch(e) {}
+window.addEventListener("load", setHeight);
+setToday(0);
+settle();
+setHeight();
+</script>
+</body></html>

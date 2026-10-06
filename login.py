@@ -21,6 +21,8 @@ import recommendations as reco
 import evaluation as evalm
 import groot
 import groot_wake
+import groot_hud
+import sys
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -288,7 +290,7 @@ st.sidebar.markdown(f"""
 st.sidebar.divider()
 
 nav_options = [
-    "🏠 Dashboard","🌱 Groot","✨ For You","🧬 Digital Twin","🎯 AI Coach","🔮 Progress Prediction","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
+    "🏠 Dashboard","✨ For You","🧬 Digital Twin","🎯 AI Coach","🔮 Progress Prediction","🔬 AI Body Composition","🎥 Form Check","⭐ Upgrade to Pro","📊 Analytics","⚡ Quick Log","🏋️ Add Workout","⚖️ Add Weight",
     "💧 Water Tracker","💤 Sleep Tracker","🍎 Nutrition Tracker","🍽️ Meal Planner",
     "🔥 Calories Goal","📉 Calorie Deficit","🧮 Macro Calculator","🎯 Fitness Goals",
     "🏆 Achievements","🏅 Personal Records","📆 Workout Calendar","🗓️ Streak Heatmap",
@@ -298,7 +300,7 @@ nav_options = [
     "📊 Body Measurements","💊 Supplement Tracker","🏃 Cardio Tracker",
     "📈 Leaderboard","📤 Export Data","🧪 Evaluation","👤 User Profile"
 ]
-if "nav_select" not in st.session_state:
+if st.session_state.get("nav_select") not in nav_options:
     st.session_state.nav_select = "🏠 Dashboard"
 if "nav_history" not in st.session_state:
     st.session_state.nav_history = []
@@ -311,22 +313,23 @@ page = st.sidebar.selectbox("Navigation", nav_options, key="nav_select")
 if page != prev_page and (not st.session_state.nav_history or st.session_state.nav_history[-1] != prev_page):
     st.session_state.nav_history.append(prev_page)
 st.sidebar.divider()
-# Hands-free "Hey Groot": the browser listens for the wake word on every page;
-# a command is handed to the Groot page, which logs/answers and speaks back.
+# Groot lives on the Dashboard and listens there all the time. On the other pages
+# this optional switch listens for "Hey Groot …" and hands the command to the Dashboard.
 with st.sidebar:
-    if st.toggle("🎙️ Hey Groot (hands-free)", key="groot_handsfree",
+    if st.toggle("🎙️ Hey Groot on other pages", key="groot_handsfree",
                  help="Say “Hey Groot” followed by what you want, e.g. “Hey Groot, I drank two glasses of water”. "
-                      "Works in Chrome or Edge while MyFitPro is open. Your browser asks for the microphone once."):
+                      "Groot answers from the Dashboard. Works in Chrome or Edge."):
         _gw_lang_name = st.selectbox("Groot listens in", list(groot_wake.WAKE_LANGS), key="groot_wake_lang",
                                      label_visibility="collapsed")
-        _gw_val = groot_wake.listen(lang=groot_wake.WAKE_LANGS[_gw_lang_name], key="groot_wake")
+        # On the Dashboard, Groot's own panel is listening; one microphone user at a time
+        _gw_val = (groot_wake.listen(lang=groot_wake.WAKE_LANGS[_gw_lang_name], key="groot_wake")
+                   if page != "🏠 Dashboard" else None)
         _gw_cmd = groot_wake.new_command(_gw_val, st.session_state.get("groot_last_ts"))
         if _gw_cmd:
             st.session_state.groot_last_ts = _gw_val["ts"]
             st.session_state.groot_pending = _gw_cmd
-            if page != "🌱 Groot":
-                st.session_state.nav_redirect = "🌱 Groot"
-                st.rerun()
+            st.session_state.nav_redirect = "🏠 Dashboard"
+            st.rerun()
     else:
         st.session_state.pop("groot_pending", None)
 st.sidebar.divider()
@@ -379,17 +382,114 @@ if page != "🏠 Dashboard":
             st.rerun()
     st.divider()
 
-if page == "🏠 Dashboard":
-    st.title(f"🏋️ Welcome back, {uname}!")
+def render_groot():
+    """Groot on the Dashboard: always listening, answers out loud, shows nothing while it works."""
+    st.markdown(groot_hud.HIDE_PROCESSING_CSS, unsafe_allow_html=True)
+    try:
+        g_water = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
+                                    conn, params=(uid,))
+        g_water.columns = ["Date", "Glasses"]
+    except Exception:
+        g_water = None
+    try:
+        g_hist = dt.get_twin_history(conn, uid)
+    except Exception:
+        g_hist = None
+    facts = groot.build_facts(today, goals, workouts, weights, sleep_log, nutrition_log, g_water, twin_result, g_hist)
+    try:
+        recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log, recovery_log,
+                              g_water, reco.latest_soreness(conn, uid, today), limit=5)
+        answered = reco.responses_for_day(conn, uid, today)
+        recs = [r for r in recs if answered.get(r["id"]) not in ("not_for_me", "done")]
+    except Exception:
+        recs = []
+    try:
+        fc = fcast.forecast(weights, "Date", "Weight", 56)
+        eta = fcast.eta_to_target(fc, goals["target_weight"]) if fc.get("ok") and goals.get("target_weight") else None
+    except Exception:
+        eta = None
+    msgs = st.session_state.setdefault("groot_messages", [])
 
-    # Today's status line
-    streak = get_streak(workouts)
-    if streak >= 3:
-        st.success(f"🔥 You're on a {streak}-day streak — keep it going!")
-    elif not workouts.empty and pd.to_datetime(workouts["Date"]).dt.date.max() == today:
-        st.info("✅ Workout logged today. Nice work.")
-    else:
-        st.info("💤 No workout logged today yet — even a short one keeps the streak alive.")
+    def execute(name, args):
+        return groot.run_tool(name, args, conn=conn, cursor=cursor, uid=uid, today=today, facts=facts,
+                               goals=goals, weights=weights, recs=recs,
+                               forecast_fn=fcast.forecast, eta_fn=fcast.eta_to_target)
+
+    def reply(user, text, actions=(), nav=None, lang="en-IN"):
+        st.session_state.groot_reply = groot_hud.make_reply(user, text, actions, nav=nav, lang=lang,
+                                                            synthesize=coachai.synthesize_groot)
+
+    def undo(handle):
+        return groot.undo(conn, cursor, uid, handle)
+
+    def say(text, lang="en-IN", via="always"):
+        prev = st.session_state.get("groot_reply")
+        if groot_hud.is_voice_undo(text):
+            said, acts = groot_hud.undo_last(prev, undo)
+            reply(text, said, acts, lang=lang)
+            return
+        system = groot.system_instruction(uname, str(today), facts)
+        if via == "always":
+            system += groot.ALWAYS_ON_NOTE
+        try:
+            said, acts = groot.respond(text, msgs, system, st.secrets["GEMINI_API_KEY"], execute)
+        except groot.QuotaError as e:
+            said, acts = str(e), []
+        except Exception as e:
+            print(f"[groot] {type(e).__name__}: {e}", file=sys.stderr)
+            said, acts = "I couldn't reach my brain just now. Check the internet connection and try again.", []
+        if groot.is_ignored(said, acts):
+            st.session_state.groot_reply = groot_hud.silent_reply()
+            return
+        msgs.append({"role": "user", "text": text, "voice": via != "type"})
+        msgs.append({"role": "assistant", "text": said, "actions": acts})
+        del msgs[:-2 * groot.HISTORY_TURNS]
+        nav = [a["page"] for a in acts if a.get("ok") and a.get("page") in nav_options]
+        reply(text, said, acts, nav=nav[-1] if nav else None, lang=lang)
+
+    pending = st.session_state.pop("groot_pending", None)        # "Hey Groot …" said on another page
+    if pending:
+        say(pending, groot_wake.WAKE_LANGS.get(st.session_state.get("groot_wake_lang"), "en-IN"), via="wake")
+        st.rerun()
+
+    last = st.session_state.get("groot_reply")
+    stats = groot_hud.hud_stats(facts, streak=get_streak(workouts), eta=eta, weights=weights)
+    event = groot_hud.show(today=stats["today"], reply=last,
+                           brief_needed=not st.session_state.get("groot_greeted"), key="groot_hud")
+    if last:
+        last["fresh"] = False                                   # each reply is spoken once
+    cmd = groot_hud.new_event(event, st.session_state.get("groot_hud_ts"))
+    if not cmd:
+        return
+    st.session_state.groot_hud_ts = cmd["ts"]
+    if cmd["type"] == "say":
+        say(cmd["text"], cmd["lang"], cmd["via"])
+    elif cmd["type"] == "brief":
+        st.session_state.groot_greeted = True
+        reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta))
+    elif cmd["type"] == "undo" and last and cmd["reply"] == last["id"]:
+        said, acts = groot_hud.undo_action(last, cmd["i"], undo)
+        reply(None, said, acts)
+    elif cmd["type"] == "nav" and cmd["page"] in nav_options:
+        st.session_state.nav_redirect = cmd["page"]
+    st.rerun()
+
+
+if page == "🏠 Dashboard":
+    _dash_head, _dash_groot = st.columns([3, 2], gap="medium")
+    with _dash_groot:
+        render_groot()
+    with _dash_head:
+        st.title(f"🏋️ Welcome back, {uname}!")
+
+        # Today's status line
+        streak = get_streak(workouts)
+        if streak >= 3:
+            st.success(f"🔥 You're on a {streak}-day streak — keep it going!")
+        elif not workouts.empty and pd.to_datetime(workouts["Date"]).dt.date.max() == today:
+            st.info("✅ Workout logged today. Nice work.")
+        else:
+            st.info("💤 No workout logged today yet — even a short one keeps the streak alive.")
 
     st.divider()
 
@@ -1446,115 +1546,6 @@ elif page == "🗓️ Streak Heatmap":
                     st.markdown(f"<div style='background:{bg};width:12px;height:12px;margin:1px;border-radius:2px;'></div>",unsafe_allow_html=True)
         st.metric("Active Days",len(wc))
     else: st.info("No workouts yet!")
-
-elif page == "🌱 Groot":
-    import streamlit.components.v1 as components
-    st.title("🌱 Groot")
-    st.caption("Say “Hey Groot” (turn on 🎙️ in the sidebar), tap the mic 🎤 or type. Tell Groot what you did — \"3 sets of 10 bench press, 40 minutes\", "
-               "\"2 glasses of water\", \"slept six and a half hours\", \"had 2 idlis with sambar\" — or ask "
-               "\"how's my week?\", \"when will I reach my target?\", \"open form check\". "
-               "English, ಕನ್ನಡ, हिन्दी, தமிழ் or తెలుగు.")
-
-    # What Groot knows right now — the same numbers the rest of the app shows
-    try:
-        _gr_water = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
-                                      conn, params=(uid,))
-        _gr_water.columns = ["Date", "Glasses"]
-    except Exception:
-        _gr_water = None
-    try:
-        _gr_hist = dt.get_twin_history(conn, uid)
-    except Exception:
-        _gr_hist = None
-    gr_facts = groot.build_facts(today, goals, workouts, weights, sleep_log, nutrition_log, _gr_water,
-                                  twin_result, _gr_hist)
-    try:
-        _gr_recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log, recovery_log,
-                                  _gr_water, reco.latest_soreness(conn, uid, today), limit=5)
-        _gr_answered = reco.responses_for_day(conn, uid, today)
-        _gr_recs = [r for r in _gr_recs if _gr_answered.get(r["id"]) not in ("not_for_me", "done")]
-    except Exception:
-        _gr_recs = []
-    try:
-        _gr_fc = fcast.forecast(weights, "Date", "Weight", 56)
-        _gr_eta = (fcast.eta_to_target(_gr_fc, goals["target_weight"])
-                   if _gr_fc.get("ok") and goals.get("target_weight") else None)
-    except Exception:
-        _gr_fc, _gr_eta = None, None
-
-    # Briefing: built from the numbers above, no AI call
-    gr_brief = groot.briefing(uname, gr_facts, _gr_recs[0] if _gr_recs else None, _gr_fc, _gr_eta)
-    with st.container(border=True):
-        st.markdown(f"🌱 {gr_brief}")
-        coachai.speak_button(gr_brief, "groot_brief")
-
-    gr_msgs = st.session_state.setdefault("groot_messages", [])
-    gr_undone = st.session_state.setdefault("groot_undone", [])
-    gr_last = max((k for k, m in enumerate(gr_msgs) if m["role"] == "assistant"), default=None)
-    for k, m in enumerate(gr_msgs):
-        is_user = m["role"] == "user"
-        with st.chat_message("user" if is_user else "assistant", avatar=None if is_user else "🌱"):
-            if m.get("voice"):
-                st.caption("🎤 Voice")
-            if m.get("text"):
-                st.markdown(m["text"])
-            for j, a in enumerate(m.get("actions", [])):
-                ukey = f"gr_undo_{k}_{j}"
-                if a.get("ok") and a.get("undo"):
-                    if ukey in gr_undone:
-                        st.caption(f"↩️ Undone: {a['summary']}")
-                    else:
-                        c1, c2 = st.columns([5, 1])
-                        c1.success(f"✓ {a['summary']}")
-                        if c2.button("Undo", key=ukey, use_container_width=True):
-                            if groot.undo(conn, cursor, uid, a["undo"]):
-                                gr_undone.append(ukey)
-                                st.rerun()
-                            else:
-                                st.warning("Couldn't undo — it may already have been deleted.")
-                elif not a.get("ok"):
-                    st.caption(f"⚠️ {a['summary']}")
-            if k == gr_last and m.get("text"):
-                coachai.speak_button(m["text"], f"groot_{k}", auto=m.pop("speak", False))
-
-    if gr_msgs and st.button("🗑️ Clear conversation", key="gr_clear"):
-        st.session_state.groot_messages = []
-        st.session_state.groot_undone = []
-        st.rerun()
-
-    gr_sent = st.chat_input("Tell Groot…", key="groot_input", accept_audio=True)
-    gr_hands = st.session_state.pop("groot_pending", None)
-    if gr_sent or gr_hands:
-        gr_text = (gr_sent.text or "").strip() if gr_sent else gr_hands
-        gr_audio = gr_sent.audio if gr_sent else None
-        gr_audio_bytes = gr_audio.getvalue() if gr_audio is not None else None
-        if gr_text or gr_audio_bytes:
-            with st.spinner("Listening…" if gr_audio_bytes else "Working on it…"):
-                try:
-                    _gr_key = st.secrets["GEMINI_API_KEY"]
-                    if gr_audio_bytes and not gr_text:
-                        gr_text = groot.transcribe(gr_audio_bytes, gr_audio.type or "audio/wav", _gr_key)
-                    if not gr_text:
-                        st.warning("I couldn't hear anything — try again, a little closer to the mic.")
-                    else:
-                        def _gr_exec(name, args):
-                            return groot.run_tool(name, args, conn=conn, cursor=cursor, uid=uid, today=today,
-                                                   facts=gr_facts, goals=goals, weights=weights, recs=_gr_recs,
-                                                   forecast_fn=fcast.forecast, eta_fn=fcast.eta_to_target)
-                        gr_reply, gr_actions = groot.respond(
-                            gr_text, gr_msgs, groot.system_instruction(uname, str(today), gr_facts), _gr_key, _gr_exec)
-                        gr_spoken = bool(gr_audio_bytes) or bool(gr_hands)
-                        gr_msgs.append({"role": "user", "text": gr_text, "voice": gr_spoken})
-                        gr_msgs.append({"role": "assistant", "text": gr_reply, "actions": gr_actions,
-                                        "speak": gr_spoken})
-                        _gr_nav = [a["page"] for a in gr_actions if a.get("ok") and a.get("page")]
-                        if _gr_nav:
-                            st.session_state.nav_redirect = _gr_nav[-1]
-                        st.rerun()
-                except groot.QuotaError as e:
-                    st.warning(str(e))
-                except Exception as e:
-                    st.error(f"Groot couldn't do that: {e}")
 
 elif page == "💬 AI Chatbot":
     import streamlit.components.v1 as components

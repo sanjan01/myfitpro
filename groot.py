@@ -385,6 +385,9 @@ def build_facts(today, goals, workouts=None, weights=None, sleep_log=None, nutri
         week_start = today - datetime.timedelta(days=today.weekday())
         f["workouts_this_week"] = int(wd[wd >= week_start].nunique())
         f["trained_today"] = bool((wd == today).any())
+        if "Exercise" in workouts.columns:
+            names = [str(x) for x in workouts.loc[(wd == today).values, "Exercise"] if str(x).strip()]
+            f["workouts_today"] = list(dict.fromkeys(names))[:3]
     f["weekly_workout_goal"] = int(goals.get("weekly_workout_goal") or 4)
     if weights is not None and not weights.empty:
         w = weights.copy()
@@ -399,6 +402,8 @@ def build_facts(today, goals, workouts=None, weights=None, sleep_log=None, nutri
     f["water_glasses_today"] = int(_today_sum(water_log, "Glasses", today))
     f["water_goal_glasses"] = int(goals.get("daily_water_goal") or 8)
     f["calories_today"] = int(_today_sum(nutrition_log, "Calories", today))
+    if nutrition_log is not None and not nutrition_log.empty and "Date" in nutrition_log.columns:
+        f["meals_logged_today"] = int((pd.to_datetime(nutrition_log["Date"], errors="coerce").dt.date == today).sum())
     f["protein_g_today"] = int(_today_sum(nutrition_log, "Protein_g", today))
     if goals.get("daily_calories_goal"):
         f["calorie_goal"] = int(goals["daily_calories_goal"])
@@ -450,6 +455,80 @@ def briefing(name, facts, top_rec=None, forecast=None, eta=None, now=None):
     return " ".join(lines)
 
 
+def _and(items):
+    items = [i for i in items if i]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def daily_briefing(name, facts, top_rec=None, eta=None, now=None):
+    """Spoken greeting when the app opens: what's done today and what's left.
+    Built ONLY from computed numbers — no AI call."""
+    f = facts or {}
+    first = (name or "").split(" ")[0] or "there"
+    today = f.get("date")
+    done, todo = [], []
+
+    if f.get("trained_today"):
+        names = f.get("workouts_today") or []
+        done.append(f"your workout ({_and(names)})" if names else "a workout")
+    wg, wgoal = f.get("water_glasses_today", 0), f.get("water_goal_glasses", 8)
+    if wg:
+        done.append(f"{wg} of {wgoal} glasses of water" if wg < wgoal else f"{wg} glasses of water, goal reached")
+    if f.get("calories_today"):
+        done.append(f"{f['calories_today']:,} calories of food")
+    if f.get("last_sleep_date") and f.get("last_sleep_date") == today:
+        done.append(f"{f['last_sleep_hours']:g} hours of sleep")
+    if f.get("latest_weight_date") and f.get("latest_weight_date") == today:
+        done.append(f"your weight, {f['latest_weight_kg']:g} kilos")
+
+    cat = (top_rec or {}).get("category")
+    rec_line = (top_rec["title"].rstrip(".").replace(" today", "").lower()
+                if top_rec and top_rec.get("title") and cat in ("Training", "Recovery", "Nutrition") else None)
+    if not f.get("trained_today"):
+        left = max(0, f.get("weekly_workout_goal", 4) - f.get("workouts_this_week", 0))
+        if cat in ("Training", "Recovery") and rec_line:
+            todo.append(rec_line)
+            rec_line = None
+        elif left:
+            todo.append(f"a workout — {left} more to hit this week's goal")
+    if rec_line and not (cat == "Training" and f.get("trained_today")):
+        todo.append(rec_line)
+    if wg < wgoal:
+        todo.append(f"{wgoal - wg} more glasses of water")
+    if f.get("last_sleep_date") != today:
+        todo.append("log last night's sleep")
+    if not f.get("calories_today"):
+        todo.append("log your meals")
+
+    lines = [f"{greeting(now)}, {first}."]
+    lines.append(("So far today you've logged " + _and(done) + ".") if done else "Nothing is logged yet today.")
+    if todo:
+        lines.append("Still to do: " + _and(todo) + ".")
+    else:
+        lines.append("Everything's done for today. Great work.")
+    if f.get("physiq_score") is not None:
+        ch = f.get("physiq_change_7d")
+        trend = "" if not ch else (f", up {ch} this week" if ch > 0 else f", down {-ch} this week")
+        lines.append(f"Your Physiq Score is {f['physiq_score']}{trend}.")
+    if eta and eta.get("status") == "on_track" and eta.get("date") and f.get("target_weight_kg"):
+        lines.append(f"At this pace you'll reach {f['target_weight_kg']:g} kilos around {eta['date']:%d %B}.")
+    lines.append("Just tell me what you do and I'll log it.")
+    return " ".join(lines)
+
+
+# When the microphone is always on, Groot hears everything said in the room.
+IGNORE = "[ignore]"
+ALWAYS_ON_NOTE = """
+
+The microphone is always on, so the message may be background talk that is not meant for you
+(a conversation with someone else, TV, a half sentence). If it is clearly not addressed to you and
+not about the user's fitness, food, sleep, body or this app, reply with exactly [ignore] and call no tools."""
+
+
+def is_ignored(text, actions=()):
+    return not actions and IGNORE in str(text or "").strip().lower()[:20]
+
+
 # ---------------------------------------------------------------------------
 # Gemini call with function calling
 # ---------------------------------------------------------------------------
@@ -459,7 +538,7 @@ SYSTEM_TEMPLATE = """You are Groot, the voice assistant inside MyFitPro, talking
 You can ACT using the tools: log workouts, weight, water, sleep and meals; read the user's real numbers;
 open pages. Rules:
 - When the user reports something they did, ate, drank, weighed or slept, call the matching log tool
-  right away (one call per item). Do not ask for confirmation; the app shows an Undo button.
+  right away (one call per item). Do not ask for confirmation; the user can say "undo that".
 - If a required number is missing (for example how long a workout was), ask one short question.
 - For questions about their progress, call get_status / get_weight_forecast / get_recommendations and
   answer ONLY from what the tools return. Never invent numbers.

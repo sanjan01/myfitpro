@@ -357,14 +357,23 @@ GTTS_LANGS = {"en-IN": ("en", "co.in"), "kn-IN": ("kn", "com"), "hi-IN": ("hi", 
               "ta-IN": ("ta", "com"), "te-IN": ("te", "com")}
 MAX_SPEECH_CHARS = 1500
 
+# Groot speaks with a deep male voice: male neural voices, pitched down and slowed a little
+GROOT_VOICES = {"en-IN": "en-IN-PrabhatNeural", "kn-IN": "kn-IN-GaganNeural", "hi-IN": "hi-IN-MadhurNeural",
+                "ta-IN": "ta-IN-ValluvarNeural", "te-IN": "te-IN-MohanNeural"}
+GROOT_PITCH = "-16Hz"
+GROOT_RATE = "-6%"
 
-def _edge_tts(text, lang, timeout=25):
+
+def _edge_tts(text, lang, timeout=25, voices=None, pitch="+0Hz", rate="+0%"):
     import asyncio
     import edge_tts
 
+    voices = voices or EDGE_VOICES
+
     async def run():
         audio = bytearray()
-        async for chunk in edge_tts.Communicate(text, EDGE_VOICES.get(lang, EDGE_VOICES["en-IN"])).stream():
+        comm = edge_tts.Communicate(text, voices.get(lang, voices["en-IN"]), pitch=pitch, rate=rate)
+        async for chunk in comm.stream():
             if chunk.get("type") == "audio":
                 audio.extend(chunk["data"])
         return bytes(audio)
@@ -382,6 +391,19 @@ def _gtts(text, lang):
 
 
 SPEECH_ENGINES = [("edge-tts", _edge_tts), ("gTTS", _gtts)]
+
+
+def _edge_tts_groot(text, lang):
+    return _edge_tts(text, lang, voices=GROOT_VOICES, pitch=GROOT_PITCH, rate=GROOT_RATE)
+
+
+# gTTS has only a female voice; the browser deepens it when it is the fallback
+GROOT_SPEECH_ENGINES = [("edge-tts", _edge_tts_groot), ("gTTS", _gtts)]
+
+
+def synthesize_groot(text):
+    """Groot's voice. Same result shape as synthesize_speech."""
+    return synthesize_speech(text, engines=GROOT_SPEECH_ENGINES)
 
 
 def synthesize_speech(text, engines=None):
