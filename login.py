@@ -437,7 +437,7 @@ def render_groot():
             said, acts = str(e), []
         except Exception as e:
             print(f"[groot] {type(e).__name__}: {e}", file=sys.stderr)
-            said, acts = "I couldn't reach my brain just now. Check the internet connection and try again.", []
+            said, acts = "My connection just dropped. Check the internet and hit me again.", []
         if groot.is_ignored(said, acts):
             st.session_state.groot_reply = groot_hud.silent_reply()
             return

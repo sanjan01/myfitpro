@@ -357,11 +357,11 @@ GTTS_LANGS = {"en-IN": ("en", "co.in"), "kn-IN": ("kn", "com"), "hi-IN": ("hi", 
               "ta-IN": ("ta", "com"), "te-IN": ("te", "com")}
 MAX_SPEECH_CHARS = 1500
 
-# Groot speaks with a deep male voice: male neural voices, pitched down and slowed a little
+# Groot speaks with a deep, unhurried male voice: male neural voices, pitched well down and slowed
 GROOT_VOICES = {"en-IN": "en-IN-PrabhatNeural", "kn-IN": "kn-IN-GaganNeural", "hi-IN": "hi-IN-MadhurNeural",
                 "ta-IN": "ta-IN-ValluvarNeural", "te-IN": "te-IN-MohanNeural"}
-GROOT_PITCH = "-16Hz"
-GROOT_RATE = "-6%"
+GROOT_PITCH = "-22Hz"
+GROOT_RATE = "-9%"
 
 
 def _edge_tts(text, lang, timeout=25, voices=None, pitch="+0Hz", rate="+0%"):

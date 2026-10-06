@@ -2,66 +2,83 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;900&display=swap" rel="stylesheet">
 <style>
+/* Matches the MyFitPro dashboard: Poppins, near-black glass cards, #FF4B4B red with glow, red-to-orange progress */
 :root{
-  --void:#03080c; --panel:#081419; --line:#173540; --line-hi:#2a5868;
-  --arc:#36e0ff; --sap:#5dfc9b; --warn:#ff6b5a; --text:#d8f3ff; --muted:#6d8b98;
-  --glow:var(--arc);
+  --card-a:rgba(30,30,33,.92); --card-b:rgba(15,15,17,.92); --edge:rgba(255,255,255,.07);
+  --red:#FF4B4B; --red-deep:#d62828; --orange:#FF8C00; --text:#f5f5f5; --muted:#8b8b94;
+  --glow:var(--red);
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:transparent;color:var(--text);font:400 15px/1.45 "Chakra Petch","Segoe UI",system-ui,sans-serif}
+html,body{margin:0;background:transparent;color:var(--text);font:400 15px/1.45 "Poppins","Segoe UI",system-ui,sans-serif}
 button,select,input{font:inherit;color:inherit}
-#hud{position:relative;display:grid;grid-template-columns:132px 1fr;gap:14px;align-items:center;
-  background:radial-gradient(circle at 66px 45%,#0c2630 0%,var(--void) 70%);border:1px solid var(--line);border-radius:16px;padding:12px 14px;overflow:hidden}
-#hud[data-state="speaking"]{--glow:var(--sap)}
-#hud[data-state="muted"]{--glow:#4b5d66}
-#hud[data-state="blocked"]{--glow:var(--warn)}
+#hud{position:relative;display:grid;grid-template-columns:160px 1fr;gap:16px;align-items:center;
+  background:radial-gradient(circle at 80px 42%,rgba(255,75,75,.16) 0%,transparent 55%),linear-gradient(160deg,var(--card-a),var(--card-b));
+  border:1px solid var(--edge);border-radius:16px;padding:14px 16px;overflow:hidden;
+  transition:border-color .35s cubic-bezier(.22,1,.36,1),box-shadow .35s cubic-bezier(.22,1,.36,1)}
+#hud:hover{border-color:rgba(255,75,75,.4);box-shadow:0 12px 30px rgba(255,75,75,.15)}
+#hud[data-state="speaking"]{--glow:var(--orange);border-color:rgba(255,140,0,.45);box-shadow:0 0 28px rgba(255,140,0,.18)}
+#hud[data-state="muted"]{--glow:#55555c}
+#hud[data-state="blocked"]{--glow:#ff2d2d}
 
-/* orb */
-#orbwrap{position:relative;width:132px;text-align:center}
-#today-lbl{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
-#orb{width:132px;height:132px;display:block;overflow:visible}
-.ticks line{stroke:var(--line-hi);stroke-width:1.4}
-.ticks line.major{stroke:var(--glow);opacity:.8}
-.spin{transform-origin:200px 200px;animation:spin 60s linear infinite}
-.spin.rev{animation-duration:34s;animation-direction:reverse}
+/* orb: a red reactor */
+#orbwrap{position:relative;width:160px;text-align:center}
+#orb{width:160px;height:160px;display:block;overflow:visible;filter:drop-shadow(0 0 10px rgba(255,75,75,.35))}
+#hud[data-state="speaking"] #orb{filter:drop-shadow(0 0 16px rgba(255,140,0,.55))}
+#today-lbl{display:block;color:var(--muted);font-size:11.5px;margin-top:4px;font-weight:500}
+.ticks line{stroke:rgba(255,255,255,.14);stroke-width:1.6}
+.ticks line.major{stroke:var(--glow);opacity:.9}
+.spin{transform-origin:200px 200px;animation:spin 50s linear infinite}
+.spin.rev{animation-duration:26s;animation-direction:reverse}
 @keyframes spin{to{transform:rotate(360deg)}}
-.ring-dash{fill:none;stroke:var(--glow);stroke-width:3;stroke-dasharray:3 10;opacity:.5}
-.ring-arcs{fill:none;stroke:var(--glow);stroke-width:10;stroke-dasharray:60 22 10 22;opacity:.75;transition:stroke .4s}
-.today-bg{fill:none;stroke:var(--line);stroke-width:6}
-.today-fg{fill:none;stroke:var(--sap);stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset 1s ease}
+.ring-dash{fill:none;stroke:var(--glow);stroke-width:3;stroke-dasharray:3 9;opacity:.55}
+.ring-arcs{fill:none;stroke:var(--glow);stroke-width:12;stroke-dasharray:70 18 12 18;opacity:.85;transition:stroke .4s}
+.today-bg{fill:none;stroke:rgba(255,255,255,.08);stroke-width:7}
+.today-fg{fill:none;stroke:url(#prog);stroke-width:7;stroke-linecap:round;transition:stroke-dashoffset 1s ease}
 #core{cursor:pointer}
 #core:focus{outline:none}
-#core:focus-visible .core-ring{stroke:var(--text);stroke-width:3}
-.core-ring{fill:none;stroke:var(--glow);stroke-width:2.5;transition:stroke .4s}
-.sprout{fill:none;stroke:var(--glow);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;transition:stroke .4s}
+#core:focus-visible .core-ring{stroke:#fff;stroke-width:4}
+.core-ring{fill:rgba(8,8,10,.92);stroke:rgba(255,75,75,.25);stroke-width:2}
+#lids{transform-origin:200px 198px;transition:transform .09s ease-in}
+#eyes{filter:drop-shadow(0 0 2px rgba(255,40,40,.8));transition:filter .3s}
+#hud[data-state="speaking"] #eyes{filter:brightness(1.35) drop-shadow(0 0 4px rgba(255,140,0,.9))}
+#hud[data-state="muted"] #eyes{filter:grayscale(1) brightness(.6)}
 #corescale{transform-origin:200px 200px;transition:transform .08s linear}
 
 /* words */
 .words{min-width:0;align-self:stretch;display:flex;flex-direction:column}
 .head{display:flex;align-items:center;gap:10px}
-.name{font-weight:600;font-size:17px;letter-spacing:.06em;margin-right:auto}
-#mic{display:flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px 2px 8px;cursor:pointer;font-size:12px;color:var(--muted)}
-#mic i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.name{font-weight:900;font-size:21px;letter-spacing:-.5px;line-height:1;margin-right:auto}
+#mic{display:flex;align-items:center;gap:7px;background:rgba(26,26,29,.7);border:1px solid rgba(255,75,75,.5);border-radius:999px;
+  padding:3px 12px 3px 9px;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);animation:selectGlow 3s ease-in-out infinite}
+@keyframes selectGlow{0%,100%{box-shadow:0 0 6px rgba(255,75,75,.25)}50%{box-shadow:0 0 14px rgba(255,75,75,.5)}}
+#mic i{width:8px;height:8px;border-radius:50%;background:#55555c}
 #mic[aria-pressed="true"]{color:var(--text)}
-#mic[aria-pressed="true"] i{background:var(--sap);box-shadow:0 0 6px var(--sap)}
-select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 4px;font-size:12.5px;color:var(--muted);margin-left:6px;width:68px;flex:none}
-#you{color:var(--muted);font-size:13.5px;min-height:20px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#say{font-size:16px;line-height:1.4;margin-top:2px;flex:1;max-height:92px;overflow-y:auto}
-#note{color:var(--warn);font-size:13px}
+#mic[aria-pressed="true"] i{background:var(--red);box-shadow:0 0 8px var(--red);animation:beat 1.6s ease-in-out infinite}
+#mic[aria-pressed="false"]{border-color:rgba(255,255,255,.12);animation:none}
+@keyframes beat{50%{transform:scale(1.35)}}
+#you{color:var(--muted);font-size:13px;min-height:20px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#say{font-size:15.5px;font-weight:500;line-height:1.45;margin-top:1px;flex:1;max-height:92px;overflow-y:auto}
+#say.idle{color:var(--muted);font-weight:400}
+#note{color:#ff6b6b;font-size:12.5px}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.act{display:inline-flex;align-items:center;gap:8px;border:1px solid #1f5a3d;background:rgba(93,252,155,.07);color:var(--sap);border-radius:9px;padding:3px 4px 3px 10px;font-size:13px}
-.act.bad{border-color:#5a2a24;background:rgba(255,107,90,.07);color:var(--warn);padding-right:10px}
-.act.undone{opacity:.55;text-decoration:line-through;padding-right:10px}
-.act button{background:none;border:1px solid currentColor;border-radius:6px;padding:0 8px;cursor:pointer;font-size:12px}
+.act{display:inline-flex;align-items:center;gap:9px;border:1px solid rgba(255,75,75,.35);background:rgba(255,75,75,.08);
+  border-radius:10px;padding:3px 4px 3px 10px;font-size:12.5px;font-weight:500}
+.act b{color:var(--orange)}
+.act.bad{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--muted);padding-right:10px}
+.act.undone{opacity:.5;text-decoration:line-through;padding-right:10px}
+.act button{background:linear-gradient(135deg,var(--red),var(--red-deep));color:#fff;border:1px solid rgba(255,255,255,.08);border-radius:8px;
+  padding:1px 10px;cursor:pointer;font-size:12px;font-weight:600;box-shadow:0 0 10px rgba(255,75,75,.4);transition:transform .25s}
+.act button:hover{transform:translateY(-1px)}
 form{display:flex;margin-top:8px}
-input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;color:var(--text);font-size:13.5px}
+input{flex:1;min-width:0;background:rgba(26,26,29,.7);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:6px 11px;color:var(--text);font-size:13px}
 input::placeholder{color:var(--muted)}
-input:focus{outline:none;border-color:var(--arc)}
-button:focus-visible,select:focus-visible{outline:2px solid var(--arc);outline-offset:2px}
+input:focus{outline:none;border-color:rgba(255,75,75,.6);box-shadow:0 0 16px rgba(255,75,75,.15)}
+select{background:rgba(26,26,29,.7);border:1px solid rgba(255,75,75,.5);border-radius:12px;padding:0 4px;font-size:12px;color:var(--text);margin-left:6px;width:70px;flex:none}
+button:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 @media (max-width:420px){ #hud{grid-template-columns:100px 1fr;gap:10px} #orbwrap,#orb{width:100px} #orb{height:100px} }
-@media (prefers-reduced-motion:reduce){ .spin{animation:none} .today-fg{transition:none} }
+@media (prefers-reduced-motion:reduce){ .spin,#mic,#mic i{animation:none !important} .today-fg{transition:none} }
 </style></head>
 <body>
 <div id="hud" data-state="listening">
@@ -69,10 +86,11 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--arc);outline-o
     <svg id="orb" viewBox="0 0 400 400" aria-hidden="false">
       <defs>
         <radialGradient id="cg" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="var(--glow)" stop-opacity=".6"/>
-          <stop offset="55%" stop-color="var(--glow)" stop-opacity=".14"/>
+          <stop offset="0%" stop-color="var(--glow)" stop-opacity=".7"/>
+          <stop offset="55%" stop-color="var(--glow)" stop-opacity=".18"/>
           <stop offset="100%" stop-color="var(--glow)" stop-opacity="0"/>
         </radialGradient>
+        <linearGradient id="prog" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF4B4B"/><stop offset="1" stop-color="#FF8C00"/></linearGradient>
       </defs>
       <g class="ticks spin" id="ticks"></g>
       <circle class="ring-dash spin rev" cx="200" cy="200" r="160"/>
@@ -82,8 +100,10 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--arc);outline-o
       <g id="core" tabindex="0" role="button" aria-label="Groot">
         <g id="corescale">
           <circle cx="200" cy="200" r="100" fill="url(#cg)"/>
-          <circle class="core-ring" cx="200" cy="200" r="78"/>
-          <path class="sprout" d="M200 242 V200 M200 212 C186 212 174 203 172 186 C189 186 199 196 200 210 M200 203 C201 184 214 172 231 172 C230 190 217 201 200 203"/>
+          <circle class="core-ring" cx="200" cy="200" r="108"/>
+          <g id="face">
+            <g id="lids"><image id="eyes" href="groot_eyes.png" x="62" y="134" width="276" height="132" preserveAspectRatio="xMidYMid meet"/></g>
+          </g>
         </g>
       </g>
     </svg>
@@ -91,14 +111,14 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--arc);outline-o
   </div>
   <div class="words">
     <div class="head">
-      <div class="name">GROOT</div>
+      <div class="name">Groot</div>
       <button id="mic" aria-pressed="true" title="Groot listens all the time while the Dashboard is open"><i></i><span>Listening</span></button>
     </div>
     <div id="you"></div>
-    <div id="say" aria-live="polite"></div>
+    <div id="say" class="idle" aria-live="polite">Talk. I'm listening.</div>
     <div id="note"></div>
     <div class="acts" id="acts"></div>
-    <form id="f" autocomplete="off"><input id="q" placeholder="Talk, or type to Groot…" aria-label="Message Groot">
+    <form id="f" autocomplete="off"><input id="q" placeholder="Or type it…" aria-label="Message Groot">
       <select id="lang" aria-label="Language Groot listens in">
         <option value="en-IN">EN</option><option value="kn-IN">ಕನ್ನಡ</option><option value="hi-IN">हिन्दी</option>
         <option value="ta-IN">தமிழ்</option><option value="te-IN">తెలుగు</option>
@@ -213,9 +233,9 @@ function ask(text, via){
 function event(type, extra){ sendValue(Object.assign({type, ts: Date.now()}, extra || {})); }
 function showReply(r){
   $("you").textContent = r.user ? "“" + r.user + "”" : "";
-  $("say").textContent = r.text || "";
+  $("say").textContent = r.text || ""; $("say").classList.remove("idle");
   $("acts").innerHTML = (r.actions || []).map((a, i) => a.ok
-    ? `<span class="act${a.undone ? " undone" : ""}">✓ ${esc(a.summary)}${a.undoable && !a.undone ? ` <button data-i="${i}">Undo</button>` : ""}</span>`
+    ? `<span class="act${a.undone ? " undone" : ""}"><b>✓</b> ${esc(a.summary)}${a.undoable && !a.undone ? ` <button data-i="${i}">Undo</button>` : ""}</span>`
     : `<span class="act bad">⚠ ${esc(a.summary)}</span>`).join("");
   setHeight();
 }
@@ -232,7 +252,7 @@ function speak(r){
   current = r; stopRec();
   if (r.audio) {
     audio = new Audio("data:audio/mpeg;base64," + r.audio);
-    if (r.deepen) { audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false; audio.playbackRate = 0.86; }
+    if (r.deepen) { audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false; audio.playbackRate = 0.82; }
     // only route through the analyser when audio may already run — a suspended context would mute the reply
     try { const c = ctx(); if (c && c.state === "running") { const src = c.createMediaElementSource(audio); analyser = c.createAnalyser(); analyser.fftSize = 256;
       buf = new Uint8Array(analyser.frequencyBinCount); src.connect(analyser); analyser.connect(c.destination); } } catch(e) { analyser = null; }
@@ -250,7 +270,7 @@ function browserVoice(r){
   if (!("speechSynthesis" in window) || !r.text) { setTimeout(() => doneSpeaking(r), 600); return; }
   try {
     speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(r.text);
-    u.lang = r.lang || lang; const v = maleVoice(); if (v) u.voice = v; u.pitch = 0.45; u.rate = 0.92;
+    u.lang = r.lang || lang; const v = maleVoice(); if (v) u.voice = v; u.pitch = 0.3; u.rate = 0.88;
     let finished = false; const fin = () => { if (!finished) { finished = true; doneSpeaking(r); } };
     u.onend = fin; u.onerror = fin; setState("speaking"); speechSynthesis.speak(u);
     setTimeout(fin, 4000 + r.text.length * 90);
@@ -264,10 +284,15 @@ function doneSpeaking(r){
   followUp = Date.now();                       // a short answer right after Groot speaks still counts
   setTimeout(() => { if (state === "speaking" || state === "tap") { state = "listening"; settle(); } }, 400);
 }
+let nextBlink = Date.now() + 2500, blinkUntil = 0;
 (function animate(){
   if (analyser && buf) { analyser.getByteFrequencyData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i]; level = Math.max(level, Math.min(1, s / buf.length / 90)); }
   if (state === "speaking" && !analyser) level = Math.max(level, 0.35 + 0.25 * Math.sin(Date.now() / 130));
-  $("corescale").style.transform = `scale(${1 + level * 0.14})`;
+  $("corescale").style.transform = `scale(${1 + level * 0.06})`;
+  const now = Date.now();
+  if (now > nextBlink) { blinkUntil = now + 130; nextBlink = now + 2800 + Math.random() * 4200; }
+  const open = state === "muted" ? 0.12 : now < blinkUntil ? 0.08 : state === "speaking" ? 1 - level * 0.35 : 1;
+  $("lids").style.transform = `scaleY(${open})`;
   level *= 0.9; requestAnimationFrame(animate);
 })();
 function orbTap(){

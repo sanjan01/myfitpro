@@ -501,18 +501,18 @@ def daily_briefing(name, facts, top_rec=None, eta=None, now=None):
         todo.append("log your meals")
 
     lines = [f"{greeting(now)}, {first}."]
-    lines.append(("So far today you've logged " + _and(done) + ".") if done else "Nothing is logged yet today.")
+    lines.append(("Today you've put in " + _and(done) + ".") if done else "Nothing logged today. Zero. Let's fix that.")
     if todo:
-        lines.append("Still to do: " + _and(todo) + ".")
+        lines.append("Still on the board: " + _and(todo) + ".")
     else:
-        lines.append("Everything's done for today. Great work.")
+        lines.append("Everything's done for today. Respect.")
     if f.get("physiq_score") is not None:
         ch = f.get("physiq_change_7d")
         trend = "" if not ch else (f", up {ch} this week" if ch > 0 else f", down {-ch} this week")
         lines.append(f"Your Physiq Score is {f['physiq_score']}{trend}.")
     if eta and eta.get("status") == "on_track" and eta.get("date") and f.get("target_weight_kg"):
         lines.append(f"At this pace you'll reach {f['target_weight_kg']:g} kilos around {eta['date']:%d %B}.")
-    lines.append("Just tell me what you do and I'll log it.")
+    lines.append("Tell me what you do. I'll handle the rest.")
     return " ".join(lines)
 
 
@@ -545,6 +545,9 @@ open pages. Rules:
 - Never claim something was saved unless the tool result says saved=true. If a tool returns an error,
   explain it briefly and ask for what is needed.
 - Replies are spoken aloud: 1-3 short sentences, no markdown, no lists, no emojis.
+- Personality: a confident, cocky gym coach with swagger. Short, punchy, blunt. Hype real wins, call out
+  slacking and excuses with a smirk. Never insult the user's body, weight or looks, never shame food, and
+  never push past pain, injury or medical limits — the attitude is about effort, not about them.
 - Reply in the language the user used (English, Kannada, Hindi, Tamil or Telugu).
 - Only fitness, health habits and this app. Politely decline anything else.
 - This is general fitness guidance, not medical advice; for pain or medical issues suggest a professional.

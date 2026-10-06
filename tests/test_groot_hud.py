@@ -78,7 +78,7 @@ class Panel(unittest.TestCase):
         s = self.sent(pg)
         self.assertEqual([(x["type"], x["text"], x["via"]) for x in s], [("say", "I drank two glasses of water", "always")])
         # nothing on screen changes while Groot works — no "thinking"
-        self.assertEqual(pg.inner_text("#you"), ""); self.assertEqual(pg.inner_text("#say"), "")
+        self.assertEqual(pg.inner_text("#you"), ""); self.assertEqual(pg.inner_text("#say"), "Talk. I'm listening.")
         self.assertEqual(pg.inner_text("#note"), "")
         self.assertEqual(pg.evaluate("document.getElementById('hud').dataset.state"), "listening")
         self.assertNotIn("hink", pg.inner_text("body"))
@@ -174,7 +174,7 @@ class Panel(unittest.TestCase):
         pg = self.page()
         self.render(pg, reply(9, deepen=True))
         a = pg.evaluate("({r: __audios[0].playbackRate, p: __audios[0].preservesPitch})")
-        self.assertEqual(a, {"r": 0.86, "p": False})
+        self.assertEqual(a, {"r": 0.82, "p": False})
 
     def test_mic_off_and_back_on(self):
         pg = self.page()
@@ -239,10 +239,10 @@ class Helpers(unittest.TestCase):
         said, acts = groot_hud.undo_last(r, lambda h: done.append(h["id"]) or True)
         self.assertEqual(done, [2]); self.assertIn("B", said); self.assertTrue(acts[0]["undone"])
         said, _ = groot_hud.undo_action(r, 1, lambda h: True)
-        self.assertIn("nothing to undo", said)
+        self.assertEqual(said, "Nothing to undo there.")
         said, _ = groot_hud.undo_action(r, 0, lambda h: False)
-        self.assertIn("couldn't undo", said)
-        self.assertEqual(groot_hud.undo_last(None, lambda h: True)[0], "There's nothing to undo right now.")
+        self.assertIn("Couldn't undo", said)
+        self.assertTrue(groot_hud.undo_last(None, lambda h: True)[0].startswith("Nothing to undo."))
 
     def test_stats_today_share(self):
         s = groot_hud.hud_stats({"water_glasses_today": 4, "water_goal_glasses": 8, "last_sleep_hours": 8,
@@ -260,22 +260,27 @@ class Briefing(unittest.TestCase):
          "last_sleep_hours": 6.5, "physiq_score": 65, "physiq_change_7d": -5, "weekly_workout_goal": 4,
          "workouts_this_week": 2}
 
+    def test_personality_has_limits(self):
+        p = groot.SYSTEM_TEMPLATE
+        self.assertIn("cocky gym coach", p)
+        self.assertIn("Never insult the user's body", p)
+
     def test_done_and_todo(self):
         b = groot.daily_briefing("Sanjan Suresh", self.F)
         self.assertIn("Sanjan.", b)
-        self.assertIn("So far today you've logged your workout (Bench Press and Squats), 4 of 8 glasses of water and 1,240 calories of food.", b)
-        self.assertIn("Still to do: 4 more glasses of water and log last night's sleep.", b)
+        self.assertIn("Today you've put in your workout (Bench Press and Squats), 4 of 8 glasses of water and 1,240 calories of food.", b)
+        self.assertIn("Still on the board: 4 more glasses of water and log last night's sleep.", b)
         self.assertIn("Physiq Score is 65, down 5 this week", b)
 
     def test_nothing_logged(self):
         b = groot.daily_briefing("Demo", {"date": "2026-10-06", "weekly_workout_goal": 4, "workouts_this_week": 1},
                                  {"title": "Train Shoulders today", "category": "Training"})
-        self.assertIn("Nothing is logged yet today.", b)
-        self.assertIn("Still to do: train shoulders, 8 more glasses of water, log last night's sleep and log your meals.", b)
+        self.assertIn("Nothing logged today. Zero. Let's fix that.", b)
+        self.assertIn("Still on the board: train shoulders, 8 more glasses of water, log last night's sleep and log your meals.", b)
 
     def test_all_done(self):
         f = dict(self.F, water_glasses_today=8, last_sleep_date="2026-10-06", last_sleep_hours=7.5)
-        self.assertIn("Everything's done for today.", groot.daily_briefing("Demo", f))
+        self.assertIn("Everything's done for today. Respect.", groot.daily_briefing("Demo", f))
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ The model beats the baseline and its uncertainty range is well calibrated.
 
 ## 4. Test suite
 
-### In this repository (`tests/`, 183 tests, run anywhere)
+### In this repository (`tests/`, 184 tests, run anywhere)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -78,7 +78,7 @@ The model beats the baseline and its uncertainty range is well calibrated.
 | `test_groot.py` | 30 | Groot: argument validation and units, write cap, tool-calling loop (mocked Gemini), undo safety, briefing |
 | `test_speech.py` | 6 | Read aloud audio: voice per language (en/kn/hi/ta/te), engine fallback, length cap |
 | `test_read_aloud.py` | 8 | Browser read-aloud quirks in Edge/Chrome (skip without Playwright) |
-| `test_groot_hud.py` | 24 | Groot on the Dashboard: always listening, nothing shown while it works, background talk ignored, never hears its own voice, greeting, undo, opens pages after speaking, deep-voice fallback, day-summary briefing (15 browser tests skip without Playwright) |
+| `test_groot_hud.py` | 25 | Groot on the Dashboard: always listening, nothing shown while it works, background talk ignored, never hears its own voice, greeting, undo, opens pages after speaking, deep-voice fallback, day-summary briefing (15 browser tests skip without Playwright) |
 | `test_groot_wake.py` | 11 | “Hey Groot” wake word: mis-heard variants, ignoring everyday words, wake-then-command, ignoring Groot's own voice, restart, blocked microphone (9 browser tests skip without Playwright) |
 
 ### Integration tests run during development (141 more)
@@ -105,7 +105,7 @@ run in the development environment rather than shipped in `tests/`:
 - Phone media handling: rotated iPhone videos, large-video shrinking with
   libx264, 30-second cap, EXIF-rotated photos, corrupt files (12 tests).
 
-**Total: 324 tests, all passing.**
+**Total: 325 tests, all passing.**
 
 ## 5. Bugs found by testing
 
