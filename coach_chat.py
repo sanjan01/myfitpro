@@ -339,3 +339,91 @@ btn.onclick = () => {{
 }};
 if (window.speechSynthesis && speechSynthesis.getVoices) speechSynthesis.getVoices();
 </script>"""
+
+
+# ---------------------------------------------------------------------------
+# Server-side speech (reliable "Read aloud")
+# ---------------------------------------------------------------------------
+# The browser's own speech engine (read_aloud_html above) can sit silently in
+# some Edge/Chrome setups. These helpers synthesize an MP3 on the server and
+# play it with a normal audio player instead. Two free engines, tried in order:
+#   1. edge-tts  — Microsoft neural voices, incl. Indian English & languages
+#   2. gTTS      — Google Translate's voice
+# Results are cached per text so pressing the button again costs nothing.
+
+EDGE_VOICES = {"en-IN": "en-IN-NeerjaNeural", "kn-IN": "kn-IN-SapnaNeural", "hi-IN": "hi-IN-SwaraNeural",
+               "ta-IN": "ta-IN-PallaviNeural", "te-IN": "te-IN-ShrutiNeural"}
+GTTS_LANGS = {"en-IN": ("en", "co.in"), "kn-IN": ("kn", "com"), "hi-IN": ("hi", "com"),
+              "ta-IN": ("ta", "com"), "te-IN": ("te", "com")}
+MAX_SPEECH_CHARS = 1500
+
+
+def _edge_tts(text, lang, timeout=25):
+    import asyncio
+    import edge_tts
+
+    async def run():
+        audio = bytearray()
+        async for chunk in edge_tts.Communicate(text, EDGE_VOICES.get(lang, EDGE_VOICES["en-IN"])).stream():
+            if chunk.get("type") == "audio":
+                audio.extend(chunk["data"])
+        return bytes(audio)
+
+    return asyncio.run(asyncio.wait_for(run(), timeout))
+
+
+def _gtts(text, lang):
+    import io
+    from gtts import gTTS
+    code, tld = GTTS_LANGS.get(lang, GTTS_LANGS["en-IN"])
+    buf = io.BytesIO()
+    gTTS(text, lang=code, tld=tld).write_to_fp(buf)
+    return buf.getvalue()
+
+
+SPEECH_ENGINES = [("edge-tts", _edge_tts), ("gTTS", _gtts)]
+
+
+def synthesize_speech(text, engines=None):
+    """Returns (mp3_bytes, engine_name, errors). mp3_bytes is None if every
+    engine failed; errors lists 'engine: reason' for each failure."""
+    spoken = plain_text_for_speech(text)[:MAX_SPEECH_CHARS]
+    if not spoken:
+        return None, None, ["nothing to read"]
+    lang = speech_lang(spoken)
+    errors = []
+    for name, fn in (engines if engines is not None else SPEECH_ENGINES):
+        try:
+            audio = fn(spoken, lang)
+            if audio and len(audio) > 200:
+                return audio, name, errors
+            errors.append(f"{name}: empty audio")
+        except Exception as e:  # network blocked, package missing, timeout...
+            errors.append(f"{name}: {type(e).__name__}: {str(e)[:120]}")
+    return None, None, errors
+
+
+def speak_button(text, key, label="🔊 Read aloud"):
+    """Streamlit button that plays `text` as server-made audio. The audio stays
+    under the button across reruns (cached in session_state by text)."""
+    import hashlib
+    import streamlit as st
+
+    h = hashlib.sha1(plain_text_for_speech(text).encode("utf-8")).hexdigest()[:16]
+    cache = st.session_state.setdefault("_speech_cache", {})
+    if st.button(label, key=f"speak_{key}"):
+        if h not in cache:
+            with st.spinner("Preparing audio…"):
+                audio, engine, errors = synthesize_speech(text)
+            cache[h] = {"audio": audio, "engine": engine, "errors": errors, "fresh": True}
+        else:
+            cache[h]["fresh"] = True
+    item = cache.get(h)
+    if item:
+        if item["audio"]:
+            st.audio(item["audio"], format="audio/mp3", autoplay=item.pop("fresh", False))
+        else:
+            item.pop("fresh", None)
+            st.warning("Couldn't create audio right now — check your internet connection and try again.")
+            with st.expander("Details"):
+                st.caption("; ".join(item["errors"]))

@@ -1466,7 +1466,7 @@ elif page == "🌱 Groot":
     gr_brief = groot.briefing(uname, gr_facts, _gr_recs[0] if _gr_recs else None, _gr_fc, _gr_eta)
     with st.container(border=True):
         st.markdown(f"🌱 {gr_brief}")
-        components.html(coachai.read_aloud_html(gr_brief), height=46)
+        coachai.speak_button(gr_brief, "groot_brief")
 
     gr_msgs = st.session_state.setdefault("groot_messages", [])
     gr_undone = st.session_state.setdefault("groot_undone", [])
@@ -1495,7 +1495,7 @@ elif page == "🌱 Groot":
                 elif not a.get("ok"):
                     st.caption(f"⚠️ {a['summary']}")
             if k == gr_last and m.get("text"):
-                components.html(coachai.read_aloud_html(m["text"]), height=46)
+                coachai.speak_button(m["text"], f"groot_{k}")
 
     if gr_msgs and st.button("🗑️ Clear conversation", key="gr_clear"):
         st.session_state.groot_messages = []
@@ -1571,7 +1571,7 @@ elif page == "💬 AI Chatbot":
             if m.get("text"):
                 st.markdown(m["text"])
             if k == last_reply_idx:
-                components.html(coachai.read_aloud_html(m["text"]), height=46)
+                coachai.speak_button(m["text"], f"coach_{k}")
 
     if coach_msgs and st.button("🗑️ Clear chat", key="coach_clear"):
         st.session_state.coach_messages = []
