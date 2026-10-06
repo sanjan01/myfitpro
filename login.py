@@ -20,6 +20,7 @@ import coach_chat as coachai
 import recommendations as reco
 import evaluation as evalm
 import groot
+import groot_wake
 PRIVACY_POLICY_TEXT = """
 **Last updated:** September 7, 2026
 
@@ -309,6 +310,25 @@ prev_page = st.session_state.nav_select
 page = st.sidebar.selectbox("Navigation", nav_options, key="nav_select")
 if page != prev_page and (not st.session_state.nav_history or st.session_state.nav_history[-1] != prev_page):
     st.session_state.nav_history.append(prev_page)
+st.sidebar.divider()
+# Hands-free "Hey Groot": the browser listens for the wake word on every page;
+# a command is handed to the Groot page, which logs/answers and speaks back.
+with st.sidebar:
+    if st.toggle("🎙️ Hey Groot (hands-free)", key="groot_handsfree",
+                 help="Say “Hey Groot” followed by what you want, e.g. “Hey Groot, I drank two glasses of water”. "
+                      "Works in Chrome or Edge while MyFitPro is open. Your browser asks for the microphone once."):
+        _gw_lang_name = st.selectbox("Groot listens in", list(groot_wake.WAKE_LANGS), key="groot_wake_lang",
+                                     label_visibility="collapsed")
+        _gw_val = groot_wake.listen(lang=groot_wake.WAKE_LANGS[_gw_lang_name], key="groot_wake")
+        _gw_cmd = groot_wake.new_command(_gw_val, st.session_state.get("groot_last_ts"))
+        if _gw_cmd:
+            st.session_state.groot_last_ts = _gw_val["ts"]
+            st.session_state.groot_pending = _gw_cmd
+            if page != "🌱 Groot":
+                st.session_state.nav_redirect = "🌱 Groot"
+                st.rerun()
+    else:
+        st.session_state.pop("groot_pending", None)
 st.sidebar.divider()
 if st.sidebar.button("🚪 Logout"):
     st.session_state.clear()
@@ -1430,7 +1450,7 @@ elif page == "🗓️ Streak Heatmap":
 elif page == "🌱 Groot":
     import streamlit.components.v1 as components
     st.title("🌱 Groot")
-    st.caption("Tap the mic 🎤 or type. Tell Groot what you did — \"3 sets of 10 bench press, 40 minutes\", "
+    st.caption("Say “Hey Groot” (turn on 🎙️ in the sidebar), tap the mic 🎤 or type. Tell Groot what you did — \"3 sets of 10 bench press, 40 minutes\", "
                "\"2 glasses of water\", \"slept six and a half hours\", \"had 2 idlis with sambar\" — or ask "
                "\"how's my week?\", \"when will I reach my target?\", \"open form check\". "
                "English, ಕನ್ನಡ, हिन्दी, தமிழ் or తెలుగు.")
@@ -1495,7 +1515,7 @@ elif page == "🌱 Groot":
                 elif not a.get("ok"):
                     st.caption(f"⚠️ {a['summary']}")
             if k == gr_last and m.get("text"):
-                coachai.speak_button(m["text"], f"groot_{k}")
+                coachai.speak_button(m["text"], f"groot_{k}", auto=m.pop("speak", False))
 
     if gr_msgs and st.button("🗑️ Clear conversation", key="gr_clear"):
         st.session_state.groot_messages = []
@@ -1503,9 +1523,10 @@ elif page == "🌱 Groot":
         st.rerun()
 
     gr_sent = st.chat_input("Tell Groot…", key="groot_input", accept_audio=True)
-    if gr_sent:
-        gr_text = (gr_sent.text or "").strip()
-        gr_audio = gr_sent.audio
+    gr_hands = st.session_state.pop("groot_pending", None)
+    if gr_sent or gr_hands:
+        gr_text = (gr_sent.text or "").strip() if gr_sent else gr_hands
+        gr_audio = gr_sent.audio if gr_sent else None
         gr_audio_bytes = gr_audio.getvalue() if gr_audio is not None else None
         if gr_text or gr_audio_bytes:
             with st.spinner("Listening…" if gr_audio_bytes else "Working on it…"):
@@ -1522,8 +1543,10 @@ elif page == "🌱 Groot":
                                                    forecast_fn=fcast.forecast, eta_fn=fcast.eta_to_target)
                         gr_reply, gr_actions = groot.respond(
                             gr_text, gr_msgs, groot.system_instruction(uname, str(today), gr_facts), _gr_key, _gr_exec)
-                        gr_msgs.append({"role": "user", "text": gr_text, "voice": bool(gr_audio_bytes)})
-                        gr_msgs.append({"role": "assistant", "text": gr_reply, "actions": gr_actions})
+                        gr_spoken = bool(gr_audio_bytes) or bool(gr_hands)
+                        gr_msgs.append({"role": "user", "text": gr_text, "voice": gr_spoken})
+                        gr_msgs.append({"role": "assistant", "text": gr_reply, "actions": gr_actions,
+                                        "speak": gr_spoken})
                         _gr_nav = [a["page"] for a in gr_actions if a.get("ok") and a.get("page")]
                         if _gr_nav:
                             st.session_state.nav_redirect = _gr_nav[-1]

@@ -1,0 +1,140 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:transparent;font:13px "Source Sans Pro","Poppins",system-ui,sans-serif;color:#e6e6e6}
+  #box{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #33363d;border-radius:10px;background:#16181d}
+  #dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+  #dot.on{background:#3fb950;box-shadow:0 0 8px #3fb950}
+  #dot.awake{background:#ff4b4b;box-shadow:0 0 12px #ff4b4b;animation:p 1s infinite}
+  @keyframes p{50%{transform:scale(1.4)}}
+  #status{flex:1;min-width:0}
+  #msg{line-height:1.3}
+  #heard{color:#8b8f98;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  button{background:#ff4b4b;color:#fff;border:0;border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;flex:none}
+</style></head>
+<body>
+<div id="box"><div id="dot"></div>
+  <div id="status"><div id="msg">Starting…</div><div id="heard"></div></div>
+  <button id="btn" style="display:none">Start</button>
+</div>
+<script>
+// ---- minimal Streamlit component protocol (no build step needed) ----
+function post(type, extra){ window.parent.postMessage(Object.assign({isStreamlitMessage:true, type}, extra||{}), "*"); }
+function sendValue(v){ post("streamlit:setComponentValue", {value:v, dataType:"json"}); }
+let lastH = -1;
+function setHeight(){   // the frame can start at 0 px wide, so re-measure whenever the box changes size
+  const h = Math.ceil(document.getElementById("box").getBoundingClientRect().height) + 2;
+  if (h > 2 && h !== lastH) { lastH = h; post("streamlit:setFrameHeight", {height: h}); }
+}
+
+// ---- wake word ----
+// Recognizers mis-hear "Groot" in many ways; accept the common ones, and the
+// spellings produced when the recognizer runs in an Indian language.
+const NAMES = ["groot","gruut","grut","grute","grout","groote","grooot",
+               "ಗ್ರೂಟ್","ಗ್ರೂಟ","ಗ್ರುಟ್","ग्रूट","ग्रुट","ग्रूट्","க்ரூட்","குரூட்","க்ரூட்","గ్రూట్","గ్రుట్"];
+const NEEDS_PREFIX = ["root","route","group","brute","fruit"];   // everyday words: only count right after "hey"
+const PREFIX = /(^|\s)(hey|hi|hay|ok|okay|hello|ಹೇ|ಹಾಯ್|हे|हाय|ஹே|ஹாய்|హే|హాయ్)\s*$/i;
+function findWake(text){
+  const keep = " " + String(text).replace(/[.,!?।:;"“”']/g," ").replace(/\s+/g," ").trim() + " ";
+  let t = keep.toLowerCase();
+  const orig = t.length === keep.length ? keep : t;   // keep the speaker's capitals in the command
+  let best = null;
+  for (const n of NAMES.concat(NEEDS_PREFIX)) {
+    let i = t.indexOf(" " + n + " ");
+    while (i !== -1) {
+      if (!NEEDS_PREFIX.includes(n) || PREFIX.test(t.slice(0, i + 1).trimEnd())) {
+        if (best === null || i < best.i) best = {i, after: orig.slice(i + n.length + 2).trim()};
+        break;
+      }
+      i = t.indexOf(" " + n + " ", i + 1);
+    }
+  }
+  return best;
+}
+window.__findWake = findWake;   // for tests
+
+// ---- recognition ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const AWAKE_MS = 8000, ECHO_MS = 1200;
+let rec = null, args = {lang:"en-IN", active:true}, state = "off", awakeTimer = null;
+let wanted = false, blocked = false, lastStart = 0, lastSpeak = 0;
+const $ = id => document.getElementById(id);
+function ui(s, msg){ state = s; $("dot").className = s === "awake" ? "awake" : (s === "listening" ? "on" : ""); $("msg").textContent = msg; setHeight(); }
+let actx = null;
+function beep(){ try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume();
+  const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = 0.08;
+  o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.12);}catch(e){} }
+
+// Groot's own voice must not trigger Groot: ignore what we hear while an
+// <audio> on the page is playing, and for a moment after it stops.
+function pageAudioPlaying(){
+  try { return Array.from(window.parent.document.querySelectorAll("audio")).some(a => !a.paused && !a.ended); } catch(e){ return false; }
+}
+setInterval(() => { if (pageAudioPlaying()) lastSpeak = Date.now(); }, 250);
+function echoing(){ return pageAudioPlaying() || Date.now() - lastSpeak < ECHO_MS; }
+
+function listening(){ ui("listening", "Listening for “Hey Groot”"); }
+function wake(){ ui("awake", "Yes? I'm listening…"); beep(); clearTimeout(awakeTimer);
+  awakeTimer = setTimeout(() => { if (state === "awake") listening(); }, AWAKE_MS); }
+function deliver(text){ clearTimeout(awakeTimer); beep(); sendValue({text, ts: Date.now(), lang: args.lang});
+  ui("listening", "Got it: “" + text + "”"); setTimeout(() => { if (state === "listening") listening(); }, 4000); }
+
+function onFinal(text){
+  text = String(text).trim(); if (!text) return;
+  const w = findWake(text);
+  if (state === "awake") {
+    if (w && !w.after) { wake(); return; }           // "Hey Groot" again: keep waiting
+    deliver(w ? w.after : text); return;
+  }
+  if (!w) return;                                    // not for Groot: ignore
+  if (w.after.split(" ").filter(Boolean).length >= 2) deliver(w.after); else wake();
+}
+window.__onFinal = onFinal; window.__state = () => state;   // for tests
+
+function start(){
+  if (!SR) { ui("off", "Hands-free needs Chrome or Edge."); return; }
+  wanted = true; blocked = false; lastStart = Date.now();
+  rec = new SR(); rec.lang = args.lang || "en-IN"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onstart = () => { $("btn").style.display = "none"; if (state !== "awake") listening(); };
+  rec.onresult = e => {
+    if (echoing()) return;
+    for (let k = e.resultIndex; k < e.results.length; k++) {
+      const r = e.results[k], txt = r[0].transcript;
+      $("heard").textContent = "🎧 " + txt;
+      if (r.isFinal) onFinal(txt);
+    }
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      wanted = false; blocked = true; $("btn").style.display = "";
+      ui("off", "Microphone blocked. Allow it from the 🔒 icon in the address bar, then press Start.");
+    } else if (e.error === "audio-capture") {
+      wanted = false; blocked = true; $("btn").style.display = ""; ui("off", "No microphone found.");
+    } else if (e.error === "network") { ui("off", "Speech service unreachable — retrying…"); }
+  };
+  rec.onend = () => {
+    if (!wanted) return;
+    const quick = Date.now() - lastStart < 1000;         // ended at once: back off a little
+    setTimeout(() => { if (!wanted) return; lastStart = Date.now(); try { rec.start(); } catch (err) { start(); } }, quick ? 1500 : 250);
+  };
+  try { rec.start(); } catch (err) { wanted = false; ui("off", "Couldn't start listening: " + err.message); $("btn").style.display = ""; }
+}
+function stop(){ wanted = false; try { rec && rec.abort(); } catch(e){} ui("off", "Hands-free is off."); }
+
+$("btn").onclick = () => { beep(); start(); };
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (d.type !== "streamlit:render") return;
+  setHeight();
+  const a = d.args || {}, langChanged = a.lang !== undefined && a.lang !== args.lang;
+  args = Object.assign(args, a);
+  if (!args.active) { if (wanted) stop(); return; }
+  if (langChanged && wanted) { stop(); start(); return; }
+  if (!wanted && !blocked) start();
+});
+post("streamlit:componentReady", {apiVersion: 1});
+try { new ResizeObserver(setHeight).observe(document.getElementById("box")); } catch(e) {}
+window.addEventListener("load", setHeight);
+setHeight();
+</script>
+</body></html>

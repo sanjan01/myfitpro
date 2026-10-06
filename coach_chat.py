@@ -403,15 +403,16 @@ def synthesize_speech(text, engines=None):
     return None, None, errors
 
 
-def speak_button(text, key, label="🔊 Read aloud"):
+def speak_button(text, key, label="🔊 Read aloud", auto=False):
     """Streamlit button that plays `text` as server-made audio. The audio stays
-    under the button across reruns (cached in session_state by text)."""
+    under the button across reruns (cached in session_state by text).
+    auto=True plays it straight away without a tap (used for spoken replies)."""
     import hashlib
     import streamlit as st
 
     h = hashlib.sha1(plain_text_for_speech(text).encode("utf-8")).hexdigest()[:16]
     cache = st.session_state.setdefault("_speech_cache", {})
-    if st.button(label, key=f"speak_{key}"):
+    if st.button(label, key=f"speak_{key}") or auto:
         if h not in cache:
             with st.spinner("Preparing audio…"):
                 audio, engine, errors = synthesize_speech(text)
