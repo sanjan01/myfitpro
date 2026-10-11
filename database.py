@@ -304,8 +304,9 @@ def _add_column_once(table, column, ddl, extra=()):
     copy of the app can hold, so give up after 3 s instead of hanging (it is retried later).
     Returns True if the column exists afterwards."""
     try:
-        cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
-                       (table, column))
+        # current_schema(): Supabase also has an auth.users table (with its own created_at)
+        cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                       "AND table_name = %s AND column_name = %s", (table, column))
         if cursor.fetchone():
             return True
         cursor.execute("BEGIN")

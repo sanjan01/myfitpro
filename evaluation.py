@@ -164,8 +164,8 @@ def user_activity(conn):
     """One row per account: when they signed up / last logged in (if known), their first and
     last day with any entry, how many different days they logged, and entries per type."""
     counts = ", ".join(f"count(*) FILTER (WHERE a.kind = '{label}') AS {label}" for _, label in ACTIVITY_TABLES)
-    have = set(pd.read_sql_query("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'",
-                                 conn)["column_name"])
+    have = set(pd.read_sql_query("SELECT column_name FROM information_schema.columns "      # not Supabase's auth.users
+                                 "WHERE table_schema = current_schema() AND table_name = 'users'", conn)["column_name"])
     created = "u.created_at" if "created_at" in have else "NULL::timestamptz"
     login = "u.last_login" if "last_login" in have else "NULL::timestamptz"
     sql = f"""
