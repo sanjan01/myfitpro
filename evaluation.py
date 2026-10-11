@@ -164,13 +164,17 @@ def user_activity(conn):
     """One row per account: when they signed up / last logged in (if known), their first and
     last day with any entry, how many different days they logged, and entries per type."""
     counts = ", ".join(f"count(*) FILTER (WHERE a.kind = '{label}') AS {label}" for _, label in ACTIVITY_TABLES)
+    have = set(pd.read_sql_query("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'",
+                                 conn)["column_name"])
+    created = "u.created_at" if "created_at" in have else "NULL::timestamptz"
+    login = "u.last_login" if "last_login" in have else "NULL::timestamptz"
     sql = f"""
         WITH acts AS ({_acts_sql()})
-        SELECT u.id, u.name, u.email, u.created_at, u.last_login,
+        SELECT u.id, u.name, u.email, {created} AS created_at, {login} AS last_login,
                min(a.date) AS first_active, max(a.date) AS last_active,
                count(DISTINCT a.date) AS active_days, count(a.kind) AS entries, {counts}
         FROM users u LEFT JOIN acts a ON a.user_id = u.id
-        GROUP BY u.id, u.name, u.email, u.created_at, u.last_login
+        GROUP BY u.id, u.name, u.email, 4, 5
         ORDER BY max(a.date) DESC NULLS LAST, u.id"""
     df = pd.read_sql_query(sql, conn)
     for c in ("created_at", "last_login"):

@@ -24,6 +24,7 @@ def _reload_changed_modules(names):
 _reload_changed_modules(["prediction", "digital_twin", "recommendations", "evaluation", "ai_coach",
                          "form_analysis", "body_composition", "coach_chat", "groot", "groot_wake", "groot_hud"])
 
+import database
 from database import conn, cursor
 import pandas as pd
 import datetime
@@ -2039,6 +2040,7 @@ elif page == "🧪 Evaluation":
         # Who uses the app — every account, so admins only
         st.subheader("👥 Who uses MyFitPro")
         try:
+            _tracking = database.ensure_user_columns()      # retried here if start-up couldn't add them
             _act = evalm.user_activity(conn)
             _sum = evalm.usage_summary(_act, today)
             c1, c2, c3, c4 = st.columns(4)
@@ -2069,7 +2071,9 @@ elif page == "🧪 Evaluation":
             st.download_button("⬇️ Download as CSV", _tbl.to_csv(index=False).encode("utf-8"),
                                file_name=f"myfitpro_users_{today}.csv", mime="text/csv", key="eval_users_csv")
             st.caption("Only admins see this. Sign-up and last-login times are recorded from now on; "
-                       "older accounts show “—”.")
+                       "older accounts show “—”." + ("" if _tracking else
+                       " (Tracking starts once the database update goes through — another copy of the app, "
+                       "such as the live site, is still using the users table. It retries automatically.)"))
         except Exception as e:
             st.error(f"Couldn't load the user list: {e}")
 

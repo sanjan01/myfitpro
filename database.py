@@ -39,6 +39,11 @@ class _SelfHealingConnection:
 
     def _open(self):
         self._conn = psycopg2.connect(self._dsn, **_CONNECT_KWARGS)
+        # Autocommit: a SELECT doesn't leave a transaction open. Before, the shared connection sat
+        # "idle in transaction" holding table locks between clicks (which blocked schema updates
+        # from another copy of the app) and every transaction cost an extra BEGIN round trip.
+        # Each write in the app is a single statement followed by commit(), so nothing relied on it.
+        self._conn.autocommit = True
 
     def raw(self):
         """The live psycopg2 connection, reopened first if it has closed."""
@@ -296,24 +301,38 @@ conn.commit()
 # so this is safe to run against a table that already exists from an earlier version).
 def _add_column_once(table, column, ddl, extra=()):
     """Add a column only if it is missing. ALTER TABLE needs an exclusive lock, which another running
-    copy of the app can hold for a long time, so give up after 3 s instead of hanging at start-up."""
+    copy of the app can hold, so give up after 3 s instead of hanging (it is retried later).
+    Returns True if the column exists afterwards."""
     try:
         cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
                        (table, column))
         if cursor.fetchone():
-            return
+            return True
+        cursor.execute("BEGIN")
         cursor.execute("SET LOCAL lock_timeout = '3s'")
         cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}")
         for stmt in extra:
             cursor.execute(stmt)
-        conn.commit()
+        cursor.execute("COMMIT")
+        conn.version += 1
+        return True
     except Exception:
-        conn.rollback()
+        try:
+            cursor.execute("ROLLBACK")
+        except Exception:
+            pass
+        return False
+
+
+def ensure_user_columns():
+    """Sign-up and last-login columns on users (older accounts stay empty). True when both exist."""
+    a = _add_column_once("users", "created_at", "TIMESTAMPTZ", ["ALTER TABLE users ALTER COLUMN created_at SET DEFAULT now()"])
+    b = _add_column_once("users", "last_login", "TIMESTAMPTZ")
+    return a and b
 
 
 # When each account was created and last signed in (older accounts: unknown, left empty)
-_add_column_once("users", "created_at", "TIMESTAMPTZ", ["ALTER TABLE users ALTER COLUMN created_at SET DEFAULT now()"])
-_add_column_once("users", "last_login", "TIMESTAMPTZ")
+ensure_user_columns()
 
 _add_column_once("body_composition_logs", "media_type", "TEXT DEFAULT 'photo'")
 _add_column_once("body_composition_logs", "score", "REAL")
