@@ -294,13 +294,31 @@ conn.commit()
 
 # Added for video support + Conditioning Score (kept as ADD COLUMN IF NOT EXISTS
 # so this is safe to run against a table that already exists from an earlier version).
-cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'photo'")
-cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS score REAL")
-conn.commit()
+def _add_column_once(table, column, ddl, extra=()):
+    """Add a column only if it is missing. ALTER TABLE needs an exclusive lock, which another running
+    copy of the app can hold for a long time, so give up after 3 s instead of hanging at start-up."""
+    try:
+        cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+                       (table, column))
+        if cursor.fetchone():
+            return
+        cursor.execute("SET LOCAL lock_timeout = '3s'")
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}")
+        for stmt in extra:
+            cursor.execute(stmt)
+        conn.commit()
+    except Exception:
+        conn.rollback()
 
-cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS bodyfat_range TEXT")
-cursor.execute("ALTER TABLE body_composition_logs ADD COLUMN IF NOT EXISTS build_note TEXT")
-conn.commit()
+
+# When each account was created and last signed in (older accounts: unknown, left empty)
+_add_column_once("users", "created_at", "TIMESTAMPTZ", ["ALTER TABLE users ALTER COLUMN created_at SET DEFAULT now()"])
+_add_column_once("users", "last_login", "TIMESTAMPTZ")
+
+_add_column_once("body_composition_logs", "media_type", "TEXT DEFAULT 'photo'")
+_add_column_once("body_composition_logs", "score", "REAL")
+_add_column_once("body_composition_logs", "bodyfat_range", "TEXT")
+_add_column_once("body_composition_logs", "build_note", "TEXT")
 
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS ai_coach_log (

@@ -144,3 +144,55 @@ def all_metrics(conn, uid=None):
         except Exception as e:  # one broken table must not hide the rest
             out[name] = {"error": str(e)}
     return out
+
+
+# ---------------------------------------------------------------------------
+# Who uses the app (admin only: it lists every account)
+# ---------------------------------------------------------------------------
+# Every kind of entry a user can make, as (table, label)
+ACTIVITY_TABLES = [("workouts", "workouts"), ("weights", "weigh_ins"), ("water", "water"), ("sleep", "sleep"),
+                   ("nutrition", "meals"), ("cardio", "cardio"), ("recovery", "recovery"),
+                   ("exercise_form_logs", "form_checks"), ("body_composition_logs", "body_scans")]
+
+
+def _acts_sql():
+    return " UNION ALL ".join(f"SELECT user_id, date, '{label}' AS kind FROM {table}"
+                              for table, label in ACTIVITY_TABLES)
+
+
+def user_activity(conn):
+    """One row per account: when they signed up / last logged in (if known), their first and
+    last day with any entry, how many different days they logged, and entries per type."""
+    counts = ", ".join(f"count(*) FILTER (WHERE a.kind = '{label}') AS {label}" for _, label in ACTIVITY_TABLES)
+    sql = f"""
+        WITH acts AS ({_acts_sql()})
+        SELECT u.id, u.name, u.email, u.created_at, u.last_login,
+               min(a.date) AS first_active, max(a.date) AS last_active,
+               count(DISTINCT a.date) AS active_days, count(a.kind) AS entries, {counts}
+        FROM users u LEFT JOIN acts a ON a.user_id = u.id
+        GROUP BY u.id, u.name, u.email, u.created_at, u.last_login
+        ORDER BY max(a.date) DESC NULLS LAST, u.id"""
+    df = pd.read_sql_query(sql, conn)
+    for c in ("created_at", "last_login"):
+        df[c] = pd.to_datetime(df[c], errors="coerce", utc=True)
+    return df
+
+
+def daily_active(conn, since):
+    """Distinct users with at least one entry per day, from `since` (YYYY-MM-DD)."""
+    sql = f"WITH acts AS ({_acts_sql()}) SELECT date, count(DISTINCT user_id) AS users FROM acts " \
+          f"WHERE date >= %s GROUP BY date ORDER BY date"
+    return pd.read_sql_query(sql, conn, params=(str(since),))
+
+
+def usage_summary(activity, today):
+    """Headline numbers from user_activity()."""
+    t = pd.Timestamp(today)
+    last = pd.to_datetime(activity["last_active"], errors="coerce")
+    def active_within(days):
+        return int((last >= t - pd.Timedelta(days=days - 1)).sum())
+    return {"accounts": int(len(activity)), "ever_logged": int((activity["entries"] > 0).sum()),
+            "active_7d": active_within(7), "active_30d": active_within(30),
+            "entries": int(activity["entries"].sum()),
+            "median_active_days": float(activity.loc[activity["entries"] > 0, "active_days"].median())
+                                  if (activity["entries"] > 0).any() else 0.0}

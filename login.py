@@ -147,6 +147,11 @@ if not st.session_state.get("logged_in"):
                         st.session_state.user_id = user[0]
                         st.session_state.user_name = user[1]
                         st.session_state.user_email = user[2]
+                        try:
+                            cursor.execute("UPDATE users SET last_login = now() WHERE id = %s", (user[0],))
+                            conn.commit()
+                        except Exception:
+                            conn.rollback()
                         st.rerun()
                     else:
                         st.error("❌ Invalid email or password.")
@@ -2004,6 +2009,44 @@ elif page == "🧪 Evaluation":
     _uid = None if _scope.startswith("All") else uid
     with st.spinner("Running the evaluation..."):
         M = evalm.all_metrics(conn, _uid)
+
+    if _is_admin and _uid is None:
+        # Who uses the app — every account, so admins only
+        st.subheader("👥 Who uses MyFitPro")
+        try:
+            _act = evalm.user_activity(conn)
+            _sum = evalm.usage_summary(_act, today)
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Accounts", _sum["accounts"])
+            c2.metric("Logged anything", _sum["ever_logged"])
+            c3.metric("Active last 7 days", _sum["active_7d"])
+            c4.metric("Active last 30 days", _sum["active_30d"])
+            st.caption(f"{_sum['entries']:,} entries in total. A typical user logged on "
+                       f"{_sum['median_active_days']:.0f} different days. 'Active' means at least one entry "
+                       f"(workout, weight, water, sleep, meal, cardio, recovery, form check or body scan).")
+            _dau = evalm.daily_active(conn, today - datetime.timedelta(days=29))
+            if not _dau.empty:
+                _fig = px.bar(_dau, x="date", y="users", labels={"date": "", "users": "Users who logged"})
+                _fig.update_traces(marker_color="#FF4B4B")
+                st.plotly_chart(styled_chart(_fig, height=240), use_container_width=True, key="eval_dau_chart")
+            _show_cols = ["name", "email", "created_at", "last_login", "first_active", "last_active", "active_days",
+                          "entries"] + [label for _, label in evalm.ACTIVITY_TABLES]
+            _tbl = _act[_show_cols].copy()
+            for _c in ("created_at", "last_login"):
+                _tbl[_c] = _tbl[_c].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d %H:%M").fillna("—")
+            _tbl = _tbl.rename(columns={"name": "Name", "email": "Email", "created_at": "Signed up",
+                                        "last_login": "Last login", "first_active": "First entry",
+                                        "last_active": "Last entry", "active_days": "Days active",
+                                        "entries": "Entries", "workouts": "Workouts", "weigh_ins": "Weigh-ins",
+                                        "water": "Water", "sleep": "Sleep", "meals": "Meals", "cardio": "Cardio",
+                                        "recovery": "Recovery", "form_checks": "Form checks", "body_scans": "Body scans"})
+            st.dataframe(_tbl, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Download as CSV", _tbl.to_csv(index=False).encode("utf-8"),
+                               file_name=f"myfitpro_users_{today}.csv", mime="text/csv", key="eval_users_csv")
+            st.caption("Only admins see this. Sign-up and last-login times are recorded from now on; "
+                       "older accounts show “—”.")
+        except Exception as e:
+            st.error(f"Couldn't load the user list: {e}")
 
     def _pct(x):
         return "—" if x is None else f"{x * 100:.0f}%"
