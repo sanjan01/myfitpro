@@ -1,4 +1,29 @@
 import streamlit as st
+import importlib
+import os
+import sys
+
+
+def _reload_changed_modules(names):
+    """Streamlit re-runs login.py when it changes but keeps the other project files it already
+    imported in memory, so edits to them only appeared after a full restart. Reload any of
+    them whose file changed since it was loaded."""
+    for name in names:
+        mod = sys.modules.get(name)
+        path = getattr(mod, "__file__", None)
+        if not path or not os.path.exists(path):
+            continue
+        mtime = os.path.getmtime(path)
+        if getattr(mod, "_mfp_mtime", None) is None:
+            mod._mfp_mtime = mtime
+        elif mtime > mod._mfp_mtime:
+            mod = importlib.reload(mod)
+            mod._mfp_mtime = mtime
+
+
+_reload_changed_modules(["prediction", "digital_twin", "recommendations", "evaluation", "ai_coach",
+                         "form_analysis", "body_composition", "coach_chat", "groot", "groot_wake", "groot_hud"])
+
 from database import conn, cursor
 import pandas as pd
 import datetime
