@@ -66,6 +66,7 @@ button,select,input{font:inherit;color:inherit}
 #say::-webkit-scrollbar-thumb{background:#3a1212;border-radius:4px}
 #say.idle{color:var(--muted);font-weight:400}
 #note{color:#ff6b6b;font-size:12.5px}
+#heard{color:var(--muted);font-size:11.5px;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .act{display:inline-flex;align-items:center;gap:9px;border:1px solid rgba(150,20,20,.5);background:rgba(120,10,10,.12);
   border-radius:10px;padding:3px 4px 3px 10px;font-size:12.5px;font-weight:500}
@@ -119,8 +120,9 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-o
       <button id="mic" aria-pressed="true" title="Groot listens all the time while the Dashboard is open"><i></i><span>Listening</span></button>
     </div>
     <div id="you"></div>
-    <div id="say" class="idle" aria-live="polite">Asleep. Say “Hey Groot” to wake me.</div>
+    <div id="say" class="idle" aria-live="polite">Asleep. Say “Hey Groot” or click my eyes.</div>
     <div id="note"></div>
+    <div id="heard" aria-hidden="true"></div>
     <div class="acts" id="acts"></div>
     <form id="f" autocomplete="off"><input id="q" placeholder="Or type it…" aria-label="Message Groot">
       <select id="lang" aria-label="Language Groot listens in">
@@ -172,24 +174,31 @@ drawMic();
 $("mic").addEventListener("click", () => { listen = !listen; store.set("groot_listen", listen ? "1" : "0"); drawMic(); blocked = false; ctx(); settle(); });
 
 // ---------------- "Hey Groot" is optional: it is stripped if said ----------------
-const NAMES = ["groot","gruut","grut","grute","grout","groote","grooot","groot's","gruit",
+const NAMES = ["groot","gruut","grut","grute","groote","grooot","groot's","gruit",
                "ಗ್ರೂಟ್","ಗ್ರೂಟ","ಗ್ರುಟ್","ಗ್ರೌಟ್","ಗ್ರೂಡ್","ग्रूट","ग्रुट","ग्रूट्","ग्रोट","ग्रूड",
                "க்ரூட்","குரூட்","க்ருட்","குருட்","గ్రూట్","గ్రుట్","గ్రూట","గ్రూడ్"];
-const NEEDS_PREFIX = ["root","route","group","brute","fruit"];
-const PREFIX = /(^|\s)(hey|hi|hay|ok|okay|hello|ಹೇ|ಹಾಯ್|हे|हाय|ஹே|ஹாய்|హే|హాయ్)\s*$/i;
+const NEEDS_PREFIX = ["root","route","group","brute","fruit","grow","grew","good"];   // only straight after "hey"/"ok"
+const GREET = new Set(["hey","hi","hay","hei","ok","okay","hello","ಹೇ","ಹಾಯ್","हे","हाय","ஹே","ஹாய்","హే","హాయ్"]);
+const COMMON = new Set(["root","roots","grout"]);
+function lev(a, b){                                     // edit distance, for mis-heard "Groot"
+  const m = a.length, n = b.length; let prev = Array.from({length: n + 1}, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur; }
+  return prev[n];
+}
 function findWake(text){
-  const keep = " " + String(text).replace(/[.,!?।:;"“”']/g," ").replace(/\s+/g," ").trim() + " ";
-  const t = keep.toLowerCase(), orig = t.length === keep.length ? keep : t;
-  let best = null;
-  for (const n of NAMES.concat(NEEDS_PREFIX)) {
-    let i = t.indexOf(" " + n + " ");
-    while (i !== -1) {
-      if (!NEEDS_PREFIX.includes(n) || PREFIX.test(t.slice(0, i + 1).trimEnd())) {
-        if (best === null || i < best.i) best = {i, after: orig.slice(i + n.length + 2).trim()}; break; }
-      i = t.indexOf(" " + n + " ", i + 1);
-    }
+  const keep = String(text).replace(/['’]s\b/gi, "").replace(/[.,!?।:;"“”'’]/g, " ").replace(/\s+/g, " ").trim();
+  if (!keep) return null;
+  const toks = keep.split(" "), low = toks.map(t => t.toLowerCase());
+  for (let i = 0; i < low.length; i++) {
+    const t = low[i], greeted = i > 0 && GREET.has(low[i - 1]);
+    let hit = NAMES.includes(t);
+    if (!hit && greeted) hit = NEEDS_PREFIX.includes(t) || (t.length >= 3 && /^[a-z]+$/.test(t) && lev(t, "groot") <= 2);
+    if (!hit && !greeted) hit = t.length >= 4 && /^[a-z]+$/.test(t) && !COMMON.has(t) && lev(t, "groot") <= 1;
+    if (hit) return {i, after: toks.slice(i + 1).join(" ")};
   }
-  return best;
+  return null;
 }
 
 // ---------------- state ----------------
@@ -197,7 +206,7 @@ function findWake(text){
 let state = "listening", busyTimer = null;
 function setState(s, note){ state = s; const v = s === "busy" ? "listening" : s;
   $("hud").dataset.state = v === "listening" && !awake ? "asleep" : v; $("note").textContent = note || ""; drawMic();
-  if ($("say").classList.contains("idle")) $("say").textContent = awake ? "Talk. I'm listening." : "Asleep. Say “Hey Groot” to wake me.";
+  if ($("say").classList.contains("idle")) $("say").textContent = awake ? "Talk. I'm listening." : "Asleep. Say “Hey Groot” or click my eyes.";
   setHeight(); }
 
 // ---------------- continuous speech recognition ----------------
@@ -206,26 +215,48 @@ let rec = null, recOn = false, blocked = false, lastStart = 0, level = 0, follow
 function wantRec(){ return !!SR && listen && !blocked && state === "listening"; }
 function makeRec(){
   rec = new SR(); rec.lang = recLang(); rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onstart = () => { recOn = true; };
+  rec.onstart = () => { recOn = true; started = true; quickEnds = 0; clearTimeout(startWatch);
+    if (/microphone|speech service/i.test($("note").textContent)) $("note").textContent = ""; };
   rec.onresult = e => {
     if (state !== "listening") return;
     for (let k = e.resultIndex; k < e.results.length; k++) {
       const r = e.results[k]; level = Math.min(1, level + 0.3);
+      showHeard(r[0].transcript);
       if (r.isFinal) heard(r[0].transcript);
     }
   };
   rec.onerror = e => {
+    lastError = e.error;
     if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
       blocked = true; stopRec();
       setState("blocked", e.error === "audio-capture" ? "No microphone found. You can type instead."
-        : "Microphone is blocked. Allow it from the lock icon in the address bar, then click the orb.");
+        : "Microphone is blocked. Allow it from the lock icon in the address bar, then click the eyes.");
+    } else if (e.error === "network") {
+      $("note").textContent = "The browser's speech service can't be reached. Check the internet (Chrome works best).";
+    } else if (e.error === "language-not-supported") {
+      $("note").textContent = "This browser can't listen in that language. Pick EN or use Chrome.";
     }
   };
-  rec.onend = () => { recOn = false; if (wantRec()) setTimeout(startRec, Date.now() - lastStart < 1000 ? 1500 : 150); };
+  rec.onend = () => {
+    recOn = false;
+    if (Date.now() - lastStart < 1000) quickEnds++; else quickEnds = 0;
+    if (quickEnds >= 4 && !$("note").textContent)
+      $("note").textContent = "The microphone keeps stopping" + (lastError ? " (" + lastError + ")" : "") + ". Click the eyes to restart it, or use Chrome.";
+    if (wantRec()) setTimeout(startRec, quickEnds ? Math.min(8000, 1000 * quickEnds) : 150);
+  };
 }
+let started = false, quickEnds = 0, lastError = "", startWatch = null, heardTimer = null;
+function showHeard(t){ $("heard").textContent = "🎧 " + String(t).trim(); clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => { $("heard").textContent = ""; }, 3500); }
 function startRec(){ if (!wantRec() || recOn) return; if (rec && rec.lang !== recLang()) rec = null;
   if (!rec) makeRec(); lastStart = Date.now();
-  try { rec.start(); recOn = true; } catch(err) {} }
+  try { rec.start(); recOn = true; } catch(err) { recOn = false; return; }
+  clearTimeout(startWatch);
+  startWatch = setTimeout(() => {           // some browsers only start the mic after a click on the page
+    if (!started && wantRec()) { recOn = false;
+      $("note").textContent = "Click Groot's eyes once to switch the microphone on."; }
+  }, 5000);
+}
 function stopRec(){ try { rec && rec.abort(); } catch(e){} recOn = false; }
 function settle(){
   if (state === "busy" || state === "speaking") return;
@@ -337,12 +368,13 @@ let nextBlink = Date.now() + 2500, blinkUntil = 0;
   level *= 0.9; requestAnimationFrame(animate);
 })();
 function orbTap(){
-  ctx();
+  ctx(); if (!started || quickEnds) { quickEnds = 0; $("note").textContent = ""; stopRec(); rec = null; }
   if (state === "tap" && pendingAudio) { const a = pendingAudio; pendingAudio = null; setState("speaking"); a.play().catch(() => browserVoice(current)); return; }
   if (state === "speaking") { stopSpeaking(); if (current) doneSpeaking(current); return; }
   if (state === "blocked") { blocked = false; state = "listening"; settle(); return; }
   if (!listen) { listen = true; store.set("groot_listen", "1"); drawMic(); settle(); return; }
-  if (!awake && state === "listening") wakeUp("");           // clicking the sleeping orb wakes it too
+  if (!awake && state === "listening") { wakeUp(""); return; }   // clicking the sleeping orb wakes it too
+  if (state === "listening") settle();                            // awake: (re)start the microphone from this click
 }
 $("core").addEventListener("click", orbTap);
 $("core").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); orbTap(); } });

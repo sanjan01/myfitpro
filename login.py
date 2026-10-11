@@ -2,6 +2,7 @@ import streamlit as st
 from database import conn, cursor
 import pandas as pd
 import datetime
+import time
 import json
 import os
 import base64
@@ -196,42 +197,72 @@ def load_csv(f):
 
 os.makedirs("data", exist_ok=True)
 
-workouts = pd.read_sql_query(
-    "SELECT date AS Date, exercise AS Exercise, duration AS Duration, calories AS CaloriesBurned FROM workouts WHERE user_id = %s",
-    conn, params=(uid,)
-)
-weights = pd.read_sql_query(
-    "SELECT date AS Date, weight AS Weight FROM weights WHERE user_id = %s",
-    conn, params=(uid,)
-)
-sleep_log = pd.read_sql_query(
-    "SELECT date AS Date, hours AS Hours, quality AS Quality FROM sleep WHERE user_id = %s",
-    conn, params=(uid,)
-)
-nutrition_log = pd.read_sql_query(
-    "SELECT date AS Date, meal AS Meal, calories AS Calories, protein_g AS Protein_g, carbs_g AS Carbs_g, fats_g AS Fats_g FROM nutrition WHERE user_id = %s",
-    conn, params=(uid,)
-)
-measurements_log = pd.read_sql_query(
-    "SELECT date AS Date, chest AS Chest, waist AS Waist, hips AS Hips, left_arm AS Left_Arm, right_arm AS Right_Arm, neck AS Neck, left_thigh AS Left_Thigh, right_thigh AS Right_Thigh, calves AS Calves FROM measurements WHERE user_id = %s",
-    conn, params=(uid,)
-)
-supplements_log = pd.read_sql_query(
-    "SELECT date AS Date, supplement AS Supplement, dosage AS Dosage, timing AS Timing FROM supplements WHERE user_id = %s",
-    conn, params=(uid,)
-)
-cardio_log = pd.read_sql_query(
-    "SELECT date AS Date, activity AS Activity, distance_km AS Distance_km, duration_min AS Duration_min, calories AS Calories, avg_speed_kmh AS Avg_Speed_kmh, notes AS Notes FROM cardio WHERE user_id = %s",
-    conn, params=(uid,)
-)
-recovery_log = pd.read_sql_query(
-    "SELECT date AS Date, recovery_score AS Recovery_Score, notes AS Notes FROM recovery WHERE user_id = %s",
-    conn, params=(uid,)
-)
-personal_records = pd.read_sql_query(
-    "SELECT date AS Date, exercise AS Exercise, weight_kg AS Weight_kg, reps AS Reps FROM personal_records WHERE user_id = %s",
-    conn, params=(uid,)
-)
+# ---- Loading the user's data -------------------------------------------------
+# The database is in another region, so every query costs a network round trip.
+# All of the user's logs are fetched in ONE query and kept for this session until
+# something is written (conn.version changes), the day changes, or 2 minutes pass.
+_DATA_TTL_S = 120
+_USER_TABLES = [   # (variable, table, columns, names in the app, text columns)
+    ("workouts", "workouts", "date, exercise, duration, calories", ["Date", "Exercise", "Duration", "CaloriesBurned"], {"Date", "Exercise"}),
+    ("weights", "weights", "date, weight", ["Date", "Weight"], {"Date"}),
+    ("sleep_log", "sleep", "date, hours, quality", ["Date", "Hours", "Quality"], {"Date", "Quality"}),
+    ("nutrition_log", "nutrition", "date, meal, calories, protein_g, carbs_g, fats_g",
+     ["Date", "Meal", "Calories", "Protein_g", "Carbs_g", "Fats_g"], {"Date", "Meal"}),
+    ("measurements_log", "measurements", "date, chest, waist, hips, left_arm, right_arm, neck, left_thigh, right_thigh, calves",
+     ["Date", "Chest", "Waist", "Hips", "Left_Arm", "Right_Arm", "Neck", "Left_Thigh", "Right_Thigh", "Calves"], {"Date"}),
+    ("supplements_log", "supplements", "date, supplement, dosage, timing", ["Date", "Supplement", "Dosage", "Timing"],
+     {"Date", "Supplement", "Dosage", "Timing"}),
+    ("cardio_log", "cardio", "date, activity, distance_km, duration_min, calories, avg_speed_kmh, notes",
+     ["Date", "Activity", "Distance_km", "Duration_min", "Calories", "Avg_Speed_kmh", "Notes"], {"Date", "Activity", "Notes"}),
+    ("recovery_log", "recovery", "date, recovery_score, notes", ["Date", "Recovery_Score", "Notes"], {"Date", "Notes"}),
+    ("personal_records", "personal_records", "date, exercise, weight_kg, reps", ["Date", "Exercise", "Weight_kg", "Reps"], {"Date", "Exercise"}),
+    ("water_all", "water", "date, glasses", ["Date", "Glasses"], {"Date"}),
+]
+
+
+def cached(name, fn):
+    """fn() once per session until data changes (any commit), the day changes or the TTL ends."""
+    store = st.session_state.setdefault("_dbcache", {})
+    sig = (uid, getattr(conn, "version", 0), str(datetime.date.today()), int(time.time() // _DATA_TTL_S))
+    if store.get("_sig") != sig:
+        store.clear()
+        store["_sig"] = sig
+    if name not in store:
+        store[name] = fn()
+    v = store[name]
+    return v.copy() if isinstance(v, (pd.DataFrame, dict, list)) else v
+
+
+def _load_user_data():
+    sql = "SELECT " + ", ".join(
+        f"(SELECT coalesce(json_agg(json_build_array({cols}) ORDER BY id), '[]'::json) FROM {table} WHERE user_id = %s)"
+        for _, table, cols, _, _ in _USER_TABLES)
+    try:
+        cursor.execute(sql, (uid,) * len(_USER_TABLES))
+        row = cursor.fetchone()
+    except Exception:
+        row = None
+    out = {}
+    for i, (var, table, cols, names, text_cols) in enumerate(_USER_TABLES):
+        if row is not None:
+            df = pd.DataFrame(row[i] or [], columns=names)
+            for c in names:
+                if c not in text_cols:
+                    df[c] = pd.to_numeric(df[c], errors="coerce")
+        else:   # fallback: one query per table, as before
+            df = pd.read_sql_query(f"SELECT {cols} FROM {table} WHERE user_id = %s ORDER BY id", conn, params=(uid,))
+            df.columns = names
+        out[var] = df
+    return out
+
+
+_ud = cached("user_data", _load_user_data)
+workouts, weights, sleep_log, nutrition_log = (_ud["workouts"].copy(), _ud["weights"].copy(),
+                                               _ud["sleep_log"].copy(), _ud["nutrition_log"].copy())
+measurements_log, supplements_log, cardio_log = (_ud["measurements_log"].copy(), _ud["supplements_log"].copy(),
+                                                 _ud["cardio_log"].copy())
+recovery_log, personal_records, water_all = (_ud["recovery_log"].copy(), _ud["personal_records"].copy(),
+                                             _ud["water_all"].copy())
 def _ensure_cols(df, cols):
     if df is None:
         return pd.DataFrame(columns=cols)
@@ -273,7 +304,11 @@ today = datetime.date.today()
 # --- Digital Twin: recompute + persist today's Physiq Score snapshot ---
 try:
     twin_result = dt.compute_physiq_score(workouts, weights, sleep_log, nutrition_log, recovery_log, goals, profile)
-    dt.save_twin_snapshot(conn, cursor, uid, twin_result)
+    _twin_sig = (uid, str(today), twin_result.get("physiq_score"),
+                 tuple(sorted((twin_result.get("sub_scores") or {}).items())))
+    if st.session_state.get("_twin_saved") != _twin_sig:
+        dt.save_twin_snapshot(conn, cursor, uid, twin_result)
+        st.session_state["_twin_saved"] = _twin_sig
 except Exception:
     twin_result = None
 
@@ -385,21 +420,16 @@ if page != "🏠 Dashboard":
 def render_groot():
     """Groot on the Dashboard: asleep until "Hey Groot", then listens, answers out loud, shows nothing while it works."""
     st.markdown(groot_hud.HIDE_PROCESSING_CSS, unsafe_allow_html=True)
+    g_water = water_all.copy()
     try:
-        g_water = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
-                                    conn, params=(uid,))
-        g_water.columns = ["Date", "Glasses"]
-    except Exception:
-        g_water = None
-    try:
-        g_hist = dt.get_twin_history(conn, uid)
+        g_hist = cached("twin_hist_90", lambda: dt.get_twin_history(conn, uid))
     except Exception:
         g_hist = None
     facts = groot.build_facts(today, goals, workouts, weights, sleep_log, nutrition_log, g_water, twin_result, g_hist)
     try:
         recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log, recovery_log,
-                              g_water, reco.latest_soreness(conn, uid, today), limit=5)
-        answered = reco.responses_for_day(conn, uid, today)
+                              g_water, cached("soreness", lambda: reco.latest_soreness(conn, uid, today)), limit=5)
+        answered = cached("answered", lambda: reco.responses_for_day(conn, uid, today))
         recs = [r for r in recs if answered.get(r["id"]) not in ("not_for_me", "done")]
     except Exception:
         recs = []
@@ -546,12 +576,10 @@ if page == "🏠 Dashboard":
             st.session_state.nav_redirect = "🧬 Digital Twin"; st.rerun()
     with pa2:
         try:
-            _dash_water = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
-                                            conn, params=(uid,))
-            _dash_water.columns = ["Date", "Glasses"]
+            _dash_water = water_all.copy()
             _dash_recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log,
-                                        recovery_log, _dash_water, reco.latest_soreness(conn, uid, today), limit=6)
-            _dash_answered = reco.responses_for_day(conn, uid, today)
+                                        recovery_log, _dash_water, cached("soreness", lambda: reco.latest_soreness(conn, uid, today)), limit=6)
+            _dash_answered = cached("answered", lambda: reco.responses_for_day(conn, uid, today))
             _dash_recs = [r for r in _dash_recs if _dash_answered.get(r["id"]) not in ("not_for_me", "done")]
         except Exception:
             _dash_recs = []
@@ -579,11 +607,7 @@ if page == "🏠 Dashboard":
 
     # Today's Focus card
     st.subheader("📋 Today's Focus")
-    water_today_df = pd.read_sql_query(
-        "SELECT SUM(glasses) as total FROM water WHERE user_id = %s AND date = %s",
-        conn, params=(uid, str(today))
-    )
-    water_today = int(water_today_df["total"].iloc[0]) if water_today_df["total"].iloc[0] else 0
+    water_today = int(pd.to_numeric(water_all.loc[water_all["Date"] == str(today), "Glasses"], errors="coerce").fillna(0).sum())
     water_goal = goals.get("daily_water_goal", 8)
 
     fcol1, fcol2, fcol3 = st.columns(3)
@@ -833,20 +857,15 @@ elif page == "✨ For You":
     st.title("✨ For You")
     st.caption("Today's recommendations, built from your own logs. Each one says why — tap a button to tell MyFitPro "
                "whether it helped, and it learns what to show you.")
+    _water_all = water_all.copy()
     try:
-        _water_all = pd.read_sql_query("SELECT date AS Date, glasses AS Glasses FROM water WHERE user_id = %s",
-                                       conn, params=(uid,))
-        _water_all.columns = ["Date", "Glasses"]
-    except Exception:
-        _water_all = None
-    try:
-        _sore = reco.latest_soreness(conn, uid, today)
+        _sore = cached("soreness", lambda: reco.latest_soreness(conn, uid, today))
     except Exception:
         _sore = {}
     _recs = reco.recommend(today, profile, goals, workouts, weights, sleep_log, nutrition_log, recovery_log,
                            _water_all, _sore, limit=6)
     try:
-        _answered = reco.responses_for_day(conn, uid, today)
+        _answered = cached("answered", lambda: reco.responses_for_day(conn, uid, today))
     except Exception:
         _answered = {}
     _show = [r for r in _recs if _answered.get(r["id"]) != "not_for_me"]

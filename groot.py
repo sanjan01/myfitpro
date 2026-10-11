@@ -598,7 +598,21 @@ def system_instruction(name, today, facts):
     return SYSTEM_TEMPLATE.format(name=name or "the user", today=today, facts=json.dumps(facts, ensure_ascii=False))
 
 
+# Groot's replies are short, so the model's slow "thinking" step is switched off to answer
+# faster. If the model in use doesn't accept that setting, it is dropped automatically.
+FAST_THINKING = {"thinkingConfig": {"thinkingBudget": 0}}
+_fast_ok = True
+
+
 def _http_post(payload, api_key, timeout=60, attempts=3):
+    global _fast_ok
+    if _fast_ok and "generationConfig" not in payload:
+        try:
+            return _http_post(dict(payload, generationConfig=FAST_THINKING), api_key, timeout, attempts)
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            _fast_ok = False          # this model rejects the setting: carry on without it
     data = json.dumps(payload).encode()
     req = urllib.request.Request(GEMINI_URL, data=data, method="POST",
                                  headers={"Content-Type": "application/json", "x-goog-api-key": api_key})

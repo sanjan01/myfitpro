@@ -65,7 +65,7 @@ The model beats the baseline and its uncertainty range is well calibrated.
 
 ## 4. Test suite
 
-### In this repository (`tests/`, 193 tests, run anywhere)
+### In this repository (`tests/`, 197 tests, run anywhere)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -78,10 +78,10 @@ The model beats the baseline and its uncertainty range is well calibrated.
 | `test_groot.py` | 30 | Groot: argument validation and units, write cap, tool-calling loop (mocked Gemini), undo safety, briefing |
 | `test_speech.py` | 6 | Read aloud audio: voice per language (en/kn/hi/ta/te), engine fallback, length cap |
 | `test_read_aloud.py` | 8 | Browser read-aloud quirks in Edge/Chrome (skip without Playwright) |
-| `test_groot_hud.py` | 34 | Groot on the Dashboard: asleep until “Hey Groot” after each sign-in, then listening, goes back to sleep on request or after 5 quiet minutes, nothing shown while it works, background talk ignored, never hears its own voice, greeting, undo, opens pages after speaking, deep-voice fallback, day-summary briefing (15 browser tests skip without Playwright) |
+| `test_groot_hud.py` | 38 | Groot on the Dashboard: asleep until “Hey Groot” after each sign-in, then listening, goes back to sleep on request or after 5 quiet minutes, nothing shown while it works, background talk ignored, never hears its own voice, greeting, undo, opens pages after speaking, deep-voice fallback, day-summary briefing (15 browser tests skip without Playwright) |
 | `test_groot_wake.py` | 11 | “Hey Groot” wake word: mis-heard variants, ignoring everyday words, wake-then-command, ignoring Groot's own voice, restart, blocked microphone (9 browser tests skip without Playwright) |
 
-### Integration tests run during development (144 more)
+### Integration tests run during development (146 more)
 
 These need a local PostgreSQL 16, ffmpeg and a headless browser, so they were
 run in the development environment rather than shipped in `tests/`:
@@ -102,10 +102,11 @@ run in the development environment rather than shipped in `tests/`:
   spinner and no “Running…” appear; the reply is shown and spoken (2 runs).
 - Read aloud on the real AI Coach page, including a Kannada reply (2 tests).
 - Every one of the 43 pages renders without an error (43 tests).
+- Speed: a Dashboard click that writes nothing makes no database queries, and a fresh load makes 5 instead of about 20 (2 tests).
 - Phone media handling: rotated iPhone videos, large-video shrinking with
   libx264, 30-second cap, EXIF-rotated photos, corrupt files (12 tests).
 
-**Total: 337 tests, all passing.**
+**Total: 343 tests, all passing.**
 
 ## 5. Bugs found by testing
 

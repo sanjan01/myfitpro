@@ -278,6 +278,36 @@ class Panel(unittest.TestCase):
         self.assertEqual(pg.evaluate("t => window.__hud.findWake(t).after", "ಹೇ ಗ್ರೂಟ್ ನೀರು"), "ನೀರು")
         self.assertEqual(pg.evaluate("t => window.__hud.findWake(t).after", "హే గ్రూట్ నీళ్ళు"), "నీళ్ళు")
 
+    def test_mis_heard_wake_words(self):
+        pg = self.page()
+        fw = lambda t: pg.evaluate("t => { const w = window.__hud.findWake(t); return w ? w.after : null; }", t)
+        for said, after in [("hey grutt log water", "log water"), ("hey grow I slept 7 hours", "I slept 7 hours"),
+                            ("hey good", ""), ("ok groot", ""), ("Hey, Groot!", ""), ("hey groat how am I doing", "how am I doing"),
+                            ("grooot", ""), ("hey Groot's", "")]:
+            self.assertEqual(fw(said), after, said)
+        for said in ["the root of the problem", "a good workout", "great job today", "I grew up here", "our group",
+                     "hey there", "grout the tiles"]:
+            self.assertIsNone(fw(said), said)
+
+    def test_shows_what_it_hears_and_explains_problems(self):
+        pg = self.page(awake=False)
+        self.say(pg, "hello there")
+        self.assertIn("hello there", pg.inner_text("#heard"))      # proof the mic works, even while asleep
+        self.assertEqual(self.sent(pg), [])
+        pg.evaluate("__recs[__recs.length-1].onerror({error: 'network'})"); time.sleep(0.05)
+        self.assertIn("speech service", pg.inner_text("#note"))
+
+    def test_mic_that_never_starts_asks_for_a_click(self):
+        ctx = self.browser.new_context(); pg = ctx.new_page()
+        pg.add_init_script(FAKES + "FakeSR.prototype.start = function(){ this.starts = (this.starts||0) + 1; };")  # silent: never starts
+        pg.goto("file://" + HTML)
+        pg.evaluate("a => window.__render(a)", {"today": 0.4, "reply": None, "awake": False}); time.sleep(5.4)
+        self.assertIn("Click Groot's eyes", pg.inner_text("#note"))
+        pg.evaluate("window.SpeechRecognition.prototype.start = function(){ this.starts = (this.starts||0) + 1; this.on = true; setTimeout(() => this.onstart && this.onstart(), 5); }")
+        pg.click("#core"); time.sleep(0.2)
+        self.assertEqual(self.sent(pg)[-1]["type"], "wake")         # the click woke Groot
+        self.assertNotIn("Click Groot's eyes", pg.inner_text("#note"))
+
 
 class Helpers(unittest.TestCase):
     def test_new_event(self):
@@ -345,6 +375,32 @@ class Languages(unittest.TestCase):
         def broken(payload, key):
             raise OSError("offline")
         self.assertEqual(groot.localize("I'm up.", "hi-IN", "k", post=broken), "I'm up.")   # falls back to English
+
+    def test_fast_answers_with_fallback(self):
+        import io, json, urllib.error
+        sent, mode = [], {"reject": False}
+        class R:
+            def __init__(s, b): s.b = b
+            def read(s): return s.b
+            def __enter__(s): return s
+            def __exit__(s, *a): pass
+        def fake(req, timeout=60):
+            body = json.loads(req.data); sent.append("generationConfig" in body)
+            if mode["reject"] and "generationConfig" in body:
+                raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b"{}"))
+            return R(b'{"ok": 1}')
+        real, groot.urllib.request.urlopen = groot.urllib.request.urlopen, fake
+        try:
+            groot._fast_ok = True
+            groot._http_post({"contents": []}, "k")
+            self.assertEqual(sent, [True])                     # thinking switched off for speed
+            sent.clear(); mode["reject"] = True
+            self.assertEqual(groot._http_post({"contents": []}, "k"), {"ok": 1})
+            self.assertEqual(sent, [True, False])              # model refused it: retried without
+            sent.clear(); groot._http_post({"contents": []}, "k")
+            self.assertEqual(sent, [False])                    # and not tried again
+        finally:
+            groot.urllib.request.urlopen = real; groot._fast_ok = True
 
     def test_undo_tool_declared(self):
         names = [t["name"] for t in groot.TOOLS]

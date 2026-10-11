@@ -34,6 +34,7 @@ class _SelfHealingConnection:
         self._lock = threading.RLock()
         self._conn = None
         self.reconnects = 0
+        self.version = 0      # bumped on every commit: lets the app cache reads until something is written
         self._open()
 
     def _open(self):
@@ -65,7 +66,9 @@ class _SelfHealingConnection:
         return _SelfHealingCursor(self)
 
     def commit(self):
-        return self.raw().commit()
+        out = self.raw().commit()
+        self.version += 1
+        return out
 
     def rollback(self):
         with self._lock:
