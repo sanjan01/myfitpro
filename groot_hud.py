@@ -126,16 +126,16 @@ def undo_action(reply, i, undo_fn):
     """Undo action i of `reply`. Returns (spoken text, actions for the new reply)."""
     acts = (reply or {}).get("actions") or []
     if not (0 <= i < len(acts)) or not acts[i].get("undoable") or acts[i].get("undone"):
-        return "Nothing to undo there.", []
+        return "Hmm, there's nothing to undo there.", []
     a = acts[i]
     try:
         ok = undo_fn(a["handle"])
     except Exception:
         ok = False
     if not ok:
-        return "Couldn't undo that. It's already gone.", []
+        return "Couldn't undo that one, looks like it's already gone.", []
     a["undone"], a["undoable"] = True, False
-    return f"Done. Wiped it: {a['summary']}.", [{"summary": a["summary"], "ok": True, "undone": True}]
+    return f"No problem, I took it off: {a['summary']}.", [{"summary": a["summary"], "ok": True, "undone": True}]
 
 
 def undo_last(reply, undo_fn):
@@ -143,7 +143,7 @@ def undo_last(reply, undo_fn):
     for i in range(len(acts) - 1, -1, -1):
         if acts[i].get("undoable") and not acts[i].get("undone"):
             return undo_action(reply, i, undo_fn)
-    return "Nothing to undo. You haven't logged anything with me yet.", []
+    return "Nothing to undo right now, you haven't logged anything with me yet.", []
 
 
 def _frac(a, b):

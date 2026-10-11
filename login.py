@@ -1,5 +1,6 @@
 import streamlit as st
 import importlib
+import random
 import os
 import sys
 
@@ -510,7 +511,7 @@ def render_groot():
             said, acts, fixed = str(e), [], True
         except Exception as e:
             print(f"[groot] {type(e).__name__}: {e}", file=sys.stderr)
-            said, acts, fixed = "My connection just dropped. Check the internet and hit me again.", [], True
+            said, acts, fixed = "Ugh, my connection dropped for a second. Say that again?", [], True
         if groot.is_ignored(said, acts):
             st.session_state.groot_reply = groot_hud.silent_reply()
             return
@@ -551,13 +552,16 @@ def render_groot():
             reply(None, groot.daily_briefing(uname, facts, recs[0] if recs else None, eta), lang=lang,
                   translate=True)
         else:
-            reply(None, "I'm up. Talk.", lang=lang, translate=True)
+            reply(None, random.choice(["Hey! I'm here. What's up?", "Yo, I'm back. What's going on?",
+                                       "Hey hey! Missed me? What's up?"]), lang=lang, translate=True)
     elif cmd["type"] == "sleep":
         st.session_state.groot_awake = False
         if cmd["auto"]:
             st.session_state.groot_reply = groot_hud.silent_reply()
         else:
-            reply(None, "Fine. Wake me when you're serious.", lang=lang, translate=True)
+            reply(None, random.choice(["Alright, catch you later! Just say Hey Groot when you need me.",
+                                       "Cool, I'll take a nap. Call me anytime.",
+                                       "Okay, talk later!"]), lang=lang, translate=True)
     elif cmd["type"] == "undo" and last and cmd["reply"] == last["id"]:
         said, acts = groot_hud.undo_action(last, cmd["i"], undo)
         reply(None, said, acts, lang=lang, translate=True)

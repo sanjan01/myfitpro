@@ -342,10 +342,10 @@ class Helpers(unittest.TestCase):
         said, acts = groot_hud.undo_last(r, lambda h: done.append(h["id"]) or True)
         self.assertEqual(done, [2]); self.assertIn("B", said); self.assertTrue(acts[0]["undone"])
         said, _ = groot_hud.undo_action(r, 1, lambda h: True)
-        self.assertEqual(said, "Nothing to undo there.")
+        self.assertIn("nothing to undo there", said)
         said, _ = groot_hud.undo_action(r, 0, lambda h: False)
         self.assertIn("Couldn't undo", said)
-        self.assertTrue(groot_hud.undo_last(None, lambda h: True)[0].startswith("Nothing to undo."))
+        self.assertTrue(groot_hud.undo_last(None, lambda h: True)[0].startswith("Nothing to undo right now"))
 
     def test_stats_today_share(self):
         s = groot_hud.hud_stats({"water_glasses_today": 4, "water_goal_glasses": 8, "last_sleep_hours": 8,
@@ -416,25 +416,29 @@ class Briefing(unittest.TestCase):
 
     def test_personality_has_limits(self):
         p = groot.SYSTEM_TEMPLATE
-        self.assertIn("cocky gym coach", p)
-        self.assertIn("Never insult the user's body", p)
+        self.assertIn("close friend", p)
+        self.assertIn("Small talk is welcome", p)
+        self.assertIn("never insult their body", p)
+        self.assertIn("answer like a friend", groot.ALWAYS_ON_NOTE)      # small talk to Groot is answered, not ignored
+        self.assertGreaterEqual(groot.HISTORY_TURNS, 16)                  # remembers the conversation
 
     def test_done_and_todo(self):
         b = groot.daily_briefing("Sanjan Suresh", self.F)
-        self.assertIn("Sanjan.", b)
-        self.assertIn("Today you've put in your workout (Bench Press and Squats), 4 of 8 glasses of water and 1,240 calories of food.", b)
-        self.assertIn("Still on the board: 4 more glasses of water and log last night's sleep.", b)
-        self.assertIn("Physiq Score is 65, down 5 this week", b)
+        self.assertIn("Sanjan!", b)
+        self.assertIn("So far today you've done your workout (Bench Press and Squats), 4 of 8 glasses of water and 1,240 calories of food. Nice.", b)
+        self.assertIn("Still left: 4 more glasses of water and log last night's sleep.", b)
+        self.assertIn("Physiq Score's at 65, down 5 this week", b)
+        self.assertTrue(b.rstrip().endswith("?"))                      # ends by asking something, like a friend
 
     def test_nothing_logged(self):
         b = groot.daily_briefing("Demo", {"date": "2026-10-06", "weekly_workout_goal": 4, "workouts_this_week": 1},
                                  {"title": "Train Shoulders today", "category": "Training"})
-        self.assertIn("Nothing logged today. Zero. Let's fix that.", b)
-        self.assertIn("Still on the board: train shoulders, 8 more glasses of water, log last night's sleep and log your meals.", b)
+        self.assertIn("Nothing logged yet today, no worries, there's still time.", b)
+        self.assertIn("Still left: train shoulders, 8 more glasses of water, log last night's sleep and log your meals.", b)
 
     def test_all_done(self):
         f = dict(self.F, water_glasses_today=8, last_sleep_date="2026-10-06", last_sleep_hours=7.5)
-        self.assertIn("Everything's done for today. Respect.", groot.daily_briefing("Demo", f))
+        self.assertIn("And that's everything for today. Proud of you, honestly.", groot.daily_briefing("Demo", f))
 
 
 if __name__ == "__main__":

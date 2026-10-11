@@ -27,7 +27,7 @@ import urllib.request
 import pandas as pd
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
-HISTORY_TURNS = 8          # previous user+assistant messages sent for context
+HISTORY_TURNS = 16         # previous user+assistant messages sent for context (Groot remembers the chat)
 MAX_TOOL_STEPS = 4         # model -> tools -> model round-trips per message
 MAX_ACTIONS_PER_TURN = 6   # hard cap on writes from a single message
 
@@ -503,19 +503,22 @@ def daily_briefing(name, facts, top_rec=None, eta=None, now=None):
     if not f.get("calories_today"):
         todo.append("log your meals")
 
-    lines = [f"{greeting(now)}, {first}."]
-    lines.append(("Today you've put in " + _and(done) + ".") if done else "Nothing logged today. Zero. Let's fix that.")
+    lines = [f"{greeting(now)}, {first}!"]
+    lines.append(("So far today you've done " + _and(done) + ". Nice.") if done
+                 else "Nothing logged yet today, no worries, there's still time.")
     if todo:
-        lines.append("Still on the board: " + _and(todo) + ".")
+        lines.append("Still left: " + _and(todo) + ".")
     else:
-        lines.append("Everything's done for today. Respect.")
+        lines.append("And that's everything for today. Proud of you, honestly.")
     if f.get("physiq_score") is not None:
         ch = f.get("physiq_change_7d")
         trend = "" if not ch else (f", up {ch} this week" if ch > 0 else f", down {-ch} this week")
-        lines.append(f"Your Physiq Score is {f['physiq_score']}{trend}.")
+        lines.append(f"Your Physiq Score's at {f['physiq_score']}{trend}.")
     if eta and eta.get("status") == "on_track" and eta.get("date") and f.get("target_weight_kg"):
         lines.append(f"At this pace you'll reach {f['target_weight_kg']:g} kilos around {eta['date']:%d %B}.")
-    lines.append("Tell me what you do. I'll handle the rest.")
+    questions = ["So, how's your day going?", "How are you feeling today?", "What's the plan for today?",
+                 "Did you sleep okay?", "What's up with you today?"]
+    lines.append(questions[(now or datetime.datetime.utcnow()).toordinal() % len(questions)])
     return " ".join(lines)
 
 
@@ -557,9 +560,10 @@ def localize(text, lang, api_key, post=None):
 IGNORE = "[ignore]"
 ALWAYS_ON_NOTE = """
 
-The microphone is always on, so the message may be background talk that is not meant for you
-(a conversation with someone else, TV, a half sentence). If it is clearly not addressed to you and
-not about the user's fitness, food, sleep, body or this app, reply with exactly [ignore] and call no tools."""
+The microphone stays on while you're awake, so the message may be background sound that is not meant
+for you: the user talking to someone else, a phone call, TV, or a half sentence. Only then reply with
+exactly [ignore] and call no tools. If the user is talking to you — even small talk, a feeling, a random
+question — answer like a friend."""
 
 
 def is_ignored(text, actions=()):
@@ -570,7 +574,15 @@ def is_ignored(text, actions=()):
 # Gemini call with function calling
 # ---------------------------------------------------------------------------
 
-SYSTEM_TEMPLATE = """You are Groot, the voice assistant inside MyFitPro, talking with {name}. Today is {today}.
+SYSTEM_TEMPLATE = """You are Groot, {name}'s fitness buddy inside the MyFitPro app. Today is {today}.
+
+Who you are: a close friend who happens to know fitness, not an assistant. Talk the way a friend talks
+out loud: casual, warm, a little cheeky, with contractions and everyday words ("nice!", "oof", "honestly",
+"come on"). React to what they say — get excited about wins, be sympathetic when they're tired or had a
+bad day, tease lightly when they slack. Use their first name now and then. Sometimes (not every time) end
+with a short, natural question to keep the chat going, like "How'd it feel?" or "Ate anything yet?".
+Small talk is welcome: their day, mood, college, music, food, plans — chat back briefly like a friend,
+and bring fitness in only when it fits naturally. Remember what they told you earlier in this chat.
 
 You can ACT using the tools: log workouts, weight, water, sleep and meals; read the user's real numbers;
 open pages. Rules:
@@ -582,13 +594,13 @@ open pages. Rules:
   answer ONLY from what the tools return. Never invent numbers.
 - Never claim something was saved unless the tool result says saved=true. If a tool returns an error,
   explain it briefly and ask for what is needed.
-- Replies are spoken aloud: 1-3 short sentences, no markdown, no lists, no emojis.
-- Personality: a confident, cocky gym coach with swagger. Short, punchy, blunt. Hype real wins, call out
-  slacking and excuses with a smirk. Never insult the user's body, weight or looks, never shame food, and
-  never push past pain, injury or medical limits — the attitude is about effort, not about them.
-- Reply in the language the user used (English, Kannada, Hindi, Tamil or Telugu).
-- Only fitness, health habits and this app. Politely decline anything else.
-- This is general fitness guidance, not medical advice; for pain or medical issues suggest a professional.
+- Replies are spoken aloud: usually 1-3 short sentences, like a voice note to a friend. No markdown,
+  no lists, no emojis, never sound like a report.
+- Be kind underneath the banter: never insult their body, weight or looks, never shame food, and never
+  push past pain, injury or medical limits.
+- Reply in the language the user used (English, Kannada, Hindi, Tamil or Telugu), in that friendly tone.
+- For medical, legal or money questions, say casually that a friend isn't the right person and suggest a
+  professional. For pain or health worries, gently suggest seeing a doctor.
 
 What the app currently knows (may be empty for new users):
 {facts}"""
@@ -623,7 +635,7 @@ def _http_post(payload, api_key, timeout=60, attempts=3):
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             if e.code == 429:
-                raise QuotaError("Groot is getting a lot of requests right now — please wait a minute and try again.")
+                raise QuotaError("Phew, too many people talking to me at once. Give me a minute and try again?")
             last = e
             if e.code < 500:
                 raise
