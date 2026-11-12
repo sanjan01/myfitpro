@@ -125,6 +125,43 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 # ==========================
 DEMO_EMAIL = "demo@myfitpro.app"
 
+def seed_demo_data(demo_uid):
+    """Fill the demo account with ~6 weeks of realistic sample data (runs once)."""
+    import random, datetime as _dt
+    cursor.execute("SELECT COUNT(*) FROM weights WHERE user_id=%s", (demo_uid,))
+    if cursor.fetchone()[0] > 0:
+        return
+    rnd = random.Random(42)
+    start = _dt.date.today() - _dt.timedelta(days=42)
+    plan = [("Bench Press", 50), ("Squats", 55), ("Running", 35), ("Deadlift", 50),
+            ("Pull-Ups", 30), ("Cycling", 45)]
+    meals = [("Oats + whey", 450, 35, 55, 10), ("Chicken rice bowl", 650, 45, 75, 15),
+             ("Paneer roti", 600, 30, 60, 22), ("Eggs + toast", 400, 25, 30, 18)]
+    weight = 78.0
+    for i in range(43):
+        d = str(start + _dt.timedelta(days=i))
+        weight += rnd.uniform(-0.25, 0.12)
+        if i % 2 == 0:
+            cursor.execute("INSERT INTO weights (user_id, date, weight) VALUES (%s, %s, %s)",
+                           (demo_uid, d, round(weight, 1)))
+        if rnd.random() < 0.7:
+            ex, dur = plan[i % len(plan)]
+            cursor.execute("INSERT INTO workouts (user_id, date, exercise, duration, calories) VALUES (%s, %s, %s, %s, %s)",
+                           (demo_uid, d, ex, dur, dur * 7))
+        hrs = round(rnd.uniform(6.0, 8.5), 1)
+        q = "Excellent" if hrs >= 8 else "Good" if hrs >= 7 else "Fair"
+        cursor.execute("INSERT INTO sleep (user_id, date, hours, quality) VALUES (%s, %s, %s, %s)",
+                       (demo_uid, d, hrs, q))
+        cursor.execute("INSERT INTO water (user_id, date, glasses) VALUES (%s, %s, %s)",
+                       (demo_uid, d, rnd.randint(6, 11)))
+        for m in rnd.sample(meals, 3):
+            cursor.execute("INSERT INTO nutrition (user_id, date, meal, calories, protein_g, carbs_g, fats_g) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                           (demo_uid, d) + m)
+        if i % 3 == 0:
+            cursor.execute("INSERT INTO recovery (user_id, date, recovery_score, notes, soreness) VALUES (%s, %s, %s, %s, %s)",
+                           (demo_uid, d, rnd.randint(6, 9), "", json.dumps({})))
+    conn.commit()
+
 def start_demo():
     try:
         cursor.execute("SELECT * FROM users WHERE email=%s", (DEMO_EMAIL,))
@@ -141,6 +178,11 @@ def start_demo():
     except Exception as e:
         conn.rollback()
         st.error(f"Demo is unavailable right now: {e}")
+        return
+    try:
+        seed_demo_data(user[0])
+    except Exception:
+        conn.rollback()  # sample data is optional; still let the visitor in
         return
     st.session_state.logged_in = True
     st.session_state.user_id = user[0]
