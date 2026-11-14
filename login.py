@@ -121,86 +121,6 @@ st.set_page_config(page_title="MyFitPro", page_icon="🏋️", layout="wide")
 CUSTOM_CSS = "<link href='https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;900&display=swap' rel='stylesheet'><style>* { font-family: 'Poppins', sans-serif !important; } [data-testid='stIconMaterial'], .material-symbols-rounded, .material-icons { font-family: 'Material Symbols Rounded' !important; }* { font-family: 'Poppins', sans-serif !important; } @keyframes fadeIn { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } } @keyframes glow { 0% { box-shadow: 0 0 5px rgba(255,75,75,0.4); } 50% { box-shadow: 0 0 25px rgba(255,75,75,0.7), 0 0 45px rgba(255,75,75,0.3); } 100% { box-shadow: 0 0 5px rgba(255,75,75,0.4); } } @keyframes selectGlow { 0% { box-shadow: 0 0 8px rgba(255,75,75,0.3); } 50% { box-shadow: 0 0 18px rgba(255,75,75,0.55); } 100% { box-shadow: 0 0 8px rgba(255,75,75,0.3); } } @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } } @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } } .stApp { background: radial-gradient(ellipse at top, #1a1a1d 0%, #0a0a0c 60%, #050506 100%) !important; animation: fadeIn 0.8s ease-in-out; } h1, h2, h3 { color: #f5f5f5 !important; animation: fadeIn 0.6s ease-in-out; font-weight: 700 !important; letter-spacing: -0.5px; } .stButton > button { background: linear-gradient(135deg, #FF4B4B, #d62828) !important; animation: glow 3s infinite !important; border-radius: 12px !important; font-weight: 600 !important; font-size: 15px !important; color: white !important; border: 1px solid rgba(255,255,255,0.08) !important; transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1) !important; letter-spacing: 0.3px; } .stButton > button:hover { transform: translateY(-4px) scale(1.02) !important; box-shadow: 0 20px 40px rgba(255,75,75,0.4) !important; } .stTextInput input, .stTextArea textarea, .stNumberInput input, .stDateInput input, .stTimeInput input { background: rgba(26,26,29,0.7) !important; backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.08) !important; border-radius: 12px !important; color: #f0f0f0 !important; transition: all 0.3s ease !important; } .stTextInput input:focus, .stTextArea textarea:focus { border: 1px solid rgba(255,75,75,0.6) !important; box-shadow: 0 0 20px rgba(255,75,75,0.15) !important; } [data-testid='metric-container'] { background: linear-gradient(160deg, rgba(30,30,33,0.7), rgba(15,15,17,0.7)); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 18px; transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1); animation: fadeIn 0.8s ease-in-out; } [data-testid='metric-container']:hover { border: 1px solid rgba(255,75,75,0.4); box-shadow: 0 12px 30px rgba(255,75,75,0.15); transform: translateY(-4px); } [data-testid='stSidebar'] { background: linear-gradient(180deg, #08080a, #0f0f12) !important; border-right: 1px solid rgba(255,255,255,0.06) !important; } .stTabs [data-baseweb='tab-list'] { background: rgba(17,17,19,0.6) !important; backdrop-filter: blur(10px); border-radius: 14px !important; padding: 5px !important; border: 1px solid rgba(255,255,255,0.05); } .stTabs [aria-selected='true'] { background: linear-gradient(135deg, #FF4B4B, #d62828) !important; color: white !important; border-radius: 10px !important; box-shadow: 0 6px 18px rgba(255,75,75,0.35) !important; } .stProgress > div > div { background: linear-gradient(90deg, #FF4B4B, #FF8C00) !important; border-radius: 10px !important; } div[data-testid='stExpander'] { background: rgba(17,17,19,0.6) !important; backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.07) !important; border-radius: 14px !important; transition: all 0.3s ease !important; } div[data-testid='stExpander']:hover { border: 1px solid rgba(255,75,75,0.35) !important; } details summary { display: flex !important; align-items: center !important; gap: 8px !important; } details summary p { margin: 0 !important; } [data-testid='stDataFrame'], .stAlert { border-radius: 14px !important; border: 1px solid rgba(255,255,255,0.07) !important; } hr, [data-testid='stDivider'] { border-color: rgba(255,255,255,0.08) !important; } div[data-baseweb='select'] { border-radius: 12px !important; } div[data-baseweb='select'] > div { background: rgba(26,26,29,0.7) !important; border: 1px solid rgba(255,75,75,0.5) !important; border-radius: 12px !important; animation: selectGlow 3s ease-in-out infinite !important; } div[data-baseweb='popover'] { border: 1px solid rgba(255,75,75,0.3) !important; box-shadow: 0 0 25px rgba(255,75,75,0.2) !important; } div[data-baseweb='popover'] li:hover { background: rgba(255,75,75,0.2) !important; } div[role='radiogroup'] label { border: 1px solid rgba(255,75,75,0.25) !important; border-radius: 10px !important; padding: 6px 12px !important; margin: 2px !important; box-shadow: 0 0 10px rgba(255,75,75,0.12) !important; } </style>"
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 # ==========================
-# DEMO MODE (for reviewers: open the app with ?demo=1 or click "Try demo")
-# ==========================
-DEMO_EMAIL = "demo@myfitpro.app"
-
-def seed_demo_data(demo_uid):
-    """Fill the demo account with ~6 weeks of realistic sample data (runs once)."""
-    import random, datetime as _dt
-    cursor.execute("SELECT COUNT(*) FROM weights WHERE user_id=%s", (demo_uid,))
-    if cursor.fetchone()[0] > 0:
-        return
-    rnd = random.Random(42)
-    start = _dt.date.today() - _dt.timedelta(days=42)
-    plan = [("Bench Press", 50), ("Squats", 55), ("Running", 35), ("Deadlift", 50),
-            ("Pull-Ups", 30), ("Cycling", 45)]
-    meals = [("Oats + whey", 450, 35, 55, 10), ("Chicken rice bowl", 650, 45, 75, 15),
-             ("Paneer roti", 600, 30, 60, 22), ("Eggs + toast", 400, 25, 30, 18)]
-    weight = 78.0
-    for i in range(43):
-        d = str(start + _dt.timedelta(days=i))
-        weight += rnd.uniform(-0.25, 0.12)
-        if i % 2 == 0:
-            cursor.execute("INSERT INTO weights (user_id, date, weight) VALUES (%s, %s, %s)",
-                           (demo_uid, d, round(weight, 1)))
-        if rnd.random() < 0.7:
-            ex, dur = plan[i % len(plan)]
-            cursor.execute("INSERT INTO workouts (user_id, date, exercise, duration, calories) VALUES (%s, %s, %s, %s, %s)",
-                           (demo_uid, d, ex, dur, dur * 7))
-        hrs = round(rnd.uniform(6.0, 8.5), 1)
-        q = "Excellent" if hrs >= 8 else "Good" if hrs >= 7 else "Fair"
-        cursor.execute("INSERT INTO sleep (user_id, date, hours, quality) VALUES (%s, %s, %s, %s)",
-                       (demo_uid, d, hrs, q))
-        cursor.execute("INSERT INTO water (user_id, date, glasses) VALUES (%s, %s, %s)",
-                       (demo_uid, d, rnd.randint(6, 11)))
-        for m in rnd.sample(meals, 3):
-            cursor.execute("INSERT INTO nutrition (user_id, date, meal, calories, protein_g, carbs_g, fats_g) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                           (demo_uid, d) + m)
-        if i % 3 == 0:
-            cursor.execute("INSERT INTO recovery (user_id, date, recovery_score, notes, soreness) VALUES (%s, %s, %s, %s, %s)",
-                           (demo_uid, d, rnd.randint(6, 9), "", json.dumps({})))
-    conn.commit()
-
-def start_demo():
-    try:
-        cursor.execute("SELECT * FROM users WHERE email=%s", (DEMO_EMAIL,))
-        user = cursor.fetchone()
-        if not user:
-            # First run: create the demo account with a random password nobody knows
-            import secrets
-            cursor.execute(
-                "INSERT INTO users(name, email, password, security_answer) VALUES (%s, %s, %s, %s)",
-                ("Demo User", DEMO_EMAIL, hash_password(secrets.token_urlsafe(24)), None))
-            conn.commit()
-            cursor.execute("SELECT * FROM users WHERE email=%s", (DEMO_EMAIL,))
-            user = cursor.fetchone()
-    except Exception as e:
-        conn.rollback()
-        st.error(f"Demo is unavailable right now: {e}")
-        return
-    try:
-        seed_demo_data(user[0])
-    except Exception:
-        conn.rollback()  # sample data is optional; still let the visitor in
-        return
-    st.session_state.logged_in = True
-    st.session_state.user_id = user[0]
-    st.session_state.user_name = user[1]
-    st.session_state.user_email = user[2]
-    st.session_state.is_demo = True
-    st.rerun()
-
-if st.query_params.get("demo") == "1" and not st.session_state.get("logged_in"):
-    start_demo()
-
-def block_in_demo(what="This feature"):
-    if st.session_state.get("is_demo"):
-        st.info(f"🔒 {what} is disabled in the demo account.")
-        return True
-    return False
-
-# ==========================
 # LOGIN PAGE
 # ==========================
 if not st.session_state.get("logged_in"):
@@ -216,9 +136,6 @@ if not st.session_state.get("logged_in"):
 </div>
 """, unsafe_allow_html=True)
 
-
-        if st.button("👀 Try demo — no sign-up needed", key="demo_btn", use_container_width=True):
-            start_demo()
 
         tab1, tab2 = st.tabs(["🔐 Login", "✨ Sign Up"])
 
@@ -305,8 +222,6 @@ if not st.session_state.get("logged_in"):
 # ==========================
 uid = st.session_state.user_id
 uname = st.session_state.user_name
-if st.session_state.get("is_demo"):
-    st.info("👀 You're exploring a demo account. Sign up to save your own data.")
 
 def load_csv(f):
     try: return pd.read_csv(f)
@@ -1331,9 +1246,7 @@ elif page == "⭐ Upgrade to Pro":
     st.divider()
 
     price_inr = 299
-    if block_in_demo("Payments"):
-        pass
-    elif st.button(f"💳 Get Payment Link — ₹{price_inr}/month", use_container_width=True):
+    if st.button(f"💳 Get Payment Link — ₹{price_inr}/month", use_container_width=True):
         payment_link = razorpay_client.payment_link.create({
             "amount": price_inr * 100,
             "currency": "INR",
@@ -2271,7 +2184,6 @@ elif page == "👤 User Profile":
         st.success("✅ Profile saved!")
     st.divider()
     with st.expander("🔒 Change Password"):
-      if not block_in_demo("Changing the password"):
         old_pw = st.text_input("Current Password", type="password", key="cp_old")
         new_pw = st.text_input("New Password", type="password", key="cp_new")
         confirm_pw = st.text_input("Confirm New Password", type="password", key="cp_confirm")
@@ -2290,7 +2202,6 @@ elif page == "👤 User Profile":
                 st.success("✅ Password updated!")
 
     with st.expander("⚠️ Delete Account"):
-      if not block_in_demo("Deleting the account"):
         st.warning("This permanently deletes your account and all data.")
         del_pw = st.text_input("Enter password to confirm", type="password", key="del_pw")
         if st.button("Delete My Account", key="del_btn"):
