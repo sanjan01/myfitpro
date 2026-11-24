@@ -510,7 +510,13 @@ def render_groot():
         except groot.QuotaError as e:
             said, acts, fixed = str(e), [], True
         except Exception as e:
-            print(f"[groot] {type(e).__name__}: {e}", file=sys.stderr)
+            _detail = ""
+            try:
+                if hasattr(e, "read"):
+                    _detail = e.read().decode(errors="replace")[:500]
+            except Exception:
+                pass
+            print(f"[groot] {type(e).__name__}: {e} {_detail}", file=sys.stderr)
             said, acts, fixed = "Ugh, my connection dropped for a second. Say that again?", [], True
         if groot.is_ignored(said, acts):
             st.session_state.groot_reply = groot_hud.silent_reply()
@@ -2036,6 +2042,36 @@ elif page == "🧪 Evaluation":
     _scope = "My data"
     if _is_admin:
         _scope = st.radio("Scope", ["My data", "All users (admin)"], horizontal=True, key="eval_scope")
+    if _is_admin:
+        with st.expander("🩺 AI connection check (admin)"):
+            st.caption("Sends one tiny test message to Gemini with the app's API key and shows what Google answers. The key itself is never shown.")
+            if st.button("Test Gemini now", key="ai_check_btn"):
+                import urllib.request as _ur, urllib.error as _ue, json as _js
+                _key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+                if not _key:
+                    st.error("GEMINI_API_KEY is missing from the app's secrets.")
+                for _model in ["gemini-flash-latest", "gemini-2.5-flash"]:
+                    if not _key:
+                        break
+                    _req = _ur.Request(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{_model}:generateContent",
+                        data=_js.dumps({"contents": [{"parts": [{"text": "Reply with the word OK."}]}]}).encode(),
+                        headers={"Content-Type": "application/json", "x-goog-api-key": _key}, method="POST")
+                    try:
+                        with _ur.urlopen(_req, timeout=30) as _r:
+                            _txt = _js.loads(_r.read())["candidates"][0]["content"]["parts"][0]["text"]
+                        st.success(f"{_model}: working ✅ (replied: {_txt.strip()[:40]})")
+                    except _ue.HTTPError as _e:
+                        try:
+                            _msg = _js.loads(_e.read()).get("error", {}).get("message", "")
+                        except Exception:
+                            _msg = ""
+                        _hint = {400: "the API key is invalid or the request was rejected",
+                                 401: "the API key is not valid", 403: "the key is blocked or the Generative Language API is not enabled",
+                                 404: "this model name is not available", 429: "the free quota is used up for now"}.get(_e.code, "Google returned an error")
+                        st.error(f"{_model}: HTTP {_e.code}, {_hint}. Google says: {_msg[:300]}")
+                    except Exception as _e:
+                        st.error(f"{_model}: could not reach Google ({type(_e).__name__}: {str(_e)[:200]})")
     _uid = None if _scope.startswith("All") else uid
     with st.spinner("Running the evaluation..."):
         M = evalm.all_metrics(conn, _uid)
