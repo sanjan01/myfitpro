@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 PRIMARY = "gemini-flash-latest"
-FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-flash-lite-latest"]
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-lite-latest"]  # 2.5-flash is closed to new keys
 RETRY_CODES = {404, 429, 500, 502, 503, 504}
 
 _original_urlopen = urllib.request.urlopen

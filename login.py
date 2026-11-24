@@ -2051,7 +2051,7 @@ elif page == "🧪 Evaluation":
                 _key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
                 if not _key:
                     st.error("GEMINI_API_KEY is missing from the app's secrets.")
-                for _model in ["gemini-flash-latest", "gemini-2.5-flash"]:
+                for _model in ["gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest"]:
                     if not _key:
                         break
                     _req = _ur.Request(
