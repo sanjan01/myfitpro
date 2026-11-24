@@ -563,7 +563,9 @@ ALWAYS_ON_NOTE = """
 The microphone stays on while you're awake, so the message may be background sound that is not meant
 for you: the user talking to someone else, a phone call, TV, or a half sentence. Only then reply with
 exactly [ignore] and call no tools. If the user is talking to you — even small talk, a feeling, a random
-question — answer like a friend."""
+question — answer like a friend. When you are not sure, assume it IS for you and answer.
+Any question, request, greeting, or anything about workouts, food, water, sleep, weight, the app or
+how they feel is always for you: never [ignore] those."""
 
 
 def is_ignored(text, actions=()):

@@ -290,7 +290,7 @@ function heard(text){
   }
   if (w) { if (w.after) ask(w.after, "wake"); else { followUp = Date.now(); beep(); } return; }
   const words = text.split(/\s+/).filter(Boolean);
-  const recent = Date.now() - followUp < 15000;       // right after "Hey Groot" or after Groot spoke: a one-word answer counts
+  const recent = Date.now() - followUp < 60000;       // right after "Hey Groot" or after Groot spoke: a one-word answer counts
   if (words.length >= 2 || recent || /^(undo|cancel|stop)$/i.test(text)) ask(text, recent ? "wake" : "always");
 }
 
