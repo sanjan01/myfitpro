@@ -44,6 +44,7 @@ import body_composition as bc
 import ai_coach as ac
 import form_analysis as fm
 import webcam as cam
+import photo_view
 import prediction as fcast
 import coach_chat as coachai
 import recommendations as reco
@@ -420,7 +421,7 @@ def show_photo(path, **kw):
     """Show a saved photo from its bytes (passing a file path showed a broken image on the live app)."""
     try:
         with open(path, "rb") as _f:
-            st.image(_f.read(), **kw)
+            photo_view.show_image(_f.read(), **kw)
     except Exception:
         st.caption("Photo not available")
 def call_gemini(prompt):
@@ -1677,7 +1678,7 @@ elif page == "💬 AI Chatbot":
     for k, m in enumerate(coach_msgs):
         with st.chat_message("user" if m["role"] == "user" else "assistant"):
             for img in m.get("images", []):
-                st.image(img, width=220)
+                photo_view.show_image(img, width=220)
             if m.get("voice"):
                 st.caption("🎤 Voice message")
             if m.get("text"):
@@ -1700,7 +1701,7 @@ elif page == "💬 AI Chatbot":
             user_msg = {"role": "user", "text": text, "images": photos, "voice": bool(audio_bytes)}
             with st.chat_message("user"):
                 for img in photos:
-                    st.image(img, width=220)
+                    photo_view.show_image(img, width=220)
                 if audio_bytes:
                     st.caption("🎤 Voice message")
                 if text:

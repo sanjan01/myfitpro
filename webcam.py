@@ -98,7 +98,8 @@ def photo_input(key, upload_label="Upload a photo", camera_label="Take a photo")
     upl = st.file_uploader(upload_label, type=["jpg", "jpeg", "png"], key=f"{key}_photo_upload")
     if upl is not None:
         data = normalize_photo(upl.getvalue())
-        st.image(data, use_container_width=True)
+        import photo_view
+        photo_view.show_image(data)
         return data, os.path.splitext(upl.name)[0] + ".jpg"
     return None, None
 
