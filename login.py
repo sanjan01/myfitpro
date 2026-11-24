@@ -25,6 +25,7 @@ def _reload_changed_modules(names):
 _reload_changed_modules(["prediction", "digital_twin", "recommendations", "evaluation", "ai_coach",
                          "form_analysis", "body_composition", "coach_chat", "groot", "groot_wake", "groot_hud"])
 
+import gemini_fallback  # retries Gemini on another model when Google is overloaded (503)
 import database
 from database import conn, cursor
 import pandas as pd
@@ -2057,6 +2058,7 @@ elif page == "🧪 Evaluation":
                         f"https://generativelanguage.googleapis.com/v1beta/models/{_model}:generateContent",
                         data=_js.dumps({"contents": [{"parts": [{"text": "Reply with the word OK."}]}]}).encode(),
                         headers={"Content-Type": "application/json", "x-goog-api-key": _key}, method="POST")
+                    _req._no_fallback = True   # test each model on its own
                     try:
                         with _ur.urlopen(_req, timeout=30) as _r:
                             _txt = _js.loads(_r.read())["candidates"][0]["content"]["parts"][0]["text"]
