@@ -416,6 +416,13 @@ def get_streak(df):
         if (dates[i]-dates[i+1]).days == 1: s += 1
         else: break
     return s
+def show_photo(path, **kw):
+    """Show a saved photo from its bytes (passing a file path showed a broken image on the live app)."""
+    try:
+        with open(path, "rb") as _f:
+            st.image(_f.read(), **kw)
+    except Exception:
+        st.caption("Photo not available")
 def call_gemini(prompt):
     import urllib.request, json as j, time
     key = st.secrets["GEMINI_API_KEY"]
@@ -1010,7 +1017,7 @@ elif page == "🔬 AI Body Composition":
             choice = st.selectbox("Choose a photo to analyze", photos, index=default_index, format_func=lambda p: p.replace("_", " ").replace(".jpg", ""))
             col_img, col_result = st.columns([1, 1.3])
             with col_img:
-                st.image(f"{pd_dir}/{choice}", use_container_width=True)
+                show_photo(f"{pd_dir}/{choice}", use_container_width=True)
             with col_result:
                 if st.button("🔬 Analyze Photo with AI", use_container_width=True, key="bc_analyze_photo"):
                     with st.spinner("Looking at your photo..."):
@@ -1879,7 +1886,7 @@ elif page == "📸 Progress Photos":
             cols=st.columns(3)
             for i,ph in enumerate(photos):
                 with cols[i%3]:
-                    st.image(f"{pd_dir}/{ph}",caption=ph.replace("_"," ").replace(".jpg",""),use_container_width=True)
+                    show_photo(f"{pd_dir}/{ph}", caption=ph.replace("_"," ").replace(".jpg",""), use_container_width=True)
                     b1, b2 = st.columns(2)
                     with b1:
                         if st.button("🔬 Analyze", key=f"pp_analyze_{ph}", use_container_width=True):
