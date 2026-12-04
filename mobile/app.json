@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "MyFitPro",
+    "slug": "myfitpro",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.sanjan.myfitpro"
+    },
+    "android": {
+      "package": "com.sanjan.myfitpro",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0A0A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "MyFitPro uses the microphone so you can talk to Groot."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "MyFitPro uses the camera for physique and form checks.",
+          "photosPermission": "MyFitPro lets you attach photos for your AI coach and form checks."
+        }
+      ],
+      "expo-font"
+    ],
+    "scheme": "myfitpro",
+    "backgroundColor": "#0A0A0A",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0A0A"
+    },
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

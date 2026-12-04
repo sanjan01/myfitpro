@@ -1,0 +1,21 @@
+# Render blueprint for the MyFitPro mobile API (free plan).
+# In Render: New + > Blueprint > pick this repo. Then fill in the three secret
+# environment variables in the dashboard (they are never stored in the repo).
+services:
+  - type: web
+    name: myfitpro-api
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r api/requirements.txt
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

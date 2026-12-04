@@ -119,7 +119,7 @@ def nutrition_score(nutrition_log, goals, days=7):
     n = nutrition_log.copy()
     n["Date"] = pd.to_datetime(n["Date"], errors="coerce")
     today = pd.Timestamp(datetime.date.today())
-    window = n[n["Date"] >= today - pd.Timedelta(days=days)]
+    window = n[n["Date"] > today - pd.Timedelta(days=days)]   # the last `days` days, today included
     logged_days = window["Date"].dt.date.nunique()
     logging_pct = min(logged_days / days, 1.0) * 100
 
