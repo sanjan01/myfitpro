@@ -183,6 +183,9 @@ def test_groot_voice(client, monkeypatch):
                     headers=h)
     assert r.status_code == 200 and r.json()["heard"] == "how am I doing"
     assert client.post("/groot/voice", files={"audio": ("v.m4a", b"", "audio/mp4")}, headers=h).status_code == 422
+    assert main.audio_mime("rec.aac", "application/octet-stream") == "audio/aac"
+    assert main.audio_mime("rec.m4a", None) == "audio/mp4"
+    assert main.audio_mime("x", "audio/webm") == "audio/webm"
 
 
 def test_coach_and_analysis(client, monkeypatch):

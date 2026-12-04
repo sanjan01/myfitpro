@@ -10,7 +10,7 @@ function icon(name: IconName) {
   };
 }
 
-export const unstable_settings = { initialRouteName: 'index' };
+export const unstable_settings = { anchor: 'index' };
 
 export default function TabLayout() {
   return (

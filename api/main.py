@@ -558,6 +558,16 @@ def groot_text(body: GrootIn, user: User = Depends(current_user)):
 
 
 MAX_AUDIO = 8 * 1024 * 1024
+AUDIO_TYPES = {".aac": "audio/aac", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg",
+               ".wav": "audio/wav", ".webm": "audio/webm", ".ogg": "audio/ogg", ".3gp": "audio/3gpp"}
+
+
+def audio_mime(filename, content_type):
+    """The phone may send no type or a generic one; fall back to the file extension."""
+    if content_type and content_type.startswith("audio/"):
+        return content_type
+    ext = Path(filename or "").suffix.lower()
+    return AUDIO_TYPES.get(ext, "audio/mp4")
 
 
 @app.post("/groot/voice")
@@ -569,7 +579,7 @@ async def groot_voice(audio: UploadFile = File(...), history: str = Form("[]"), 
     if len(data) > MAX_AUDIO:
         raise HTTPException(413, "That recording is too long.")
     try:
-        text = groot.transcribe(data, audio.content_type or "audio/mp4", gemini_key())
+        text = groot.transcribe(data, audio_mime(audio.filename, audio.content_type), gemini_key())
     except Exception as e:
         print(f"[groot.transcribe] {type(e).__name__}: {e}", file=sys.stderr)
         raise HTTPException(502, "Couldn't hear that clearly. Try again?")

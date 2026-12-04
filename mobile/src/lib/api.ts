@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 // Set EXPO_PUBLIC_API_URL in mobile/.env to your Render URL (see README).
@@ -84,8 +85,9 @@ export async function appendFile(form: FormData, field: string, uri: string, nam
     const blob = await (await fetch(uri)).blob();
     form.append(field, blob, name);
   } else {
-    // React Native's FormData accepts this file descriptor object.
-    form.append(field, { uri, name, type } as unknown as Blob);
+    // Expo's fetch can't upload React Native's { uri } file objects, so the file is
+    // attached as an expo-file-system File, which works like a Blob.
+    form.append(field, new File(uri) as unknown as Blob, name);
   }
 }
 
